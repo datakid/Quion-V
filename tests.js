@@ -24,7 +24,6 @@ await test('class fields and typed defaults',async()=>{const modules=await fixtu
 await test('step budget',async()=>{try{await run(await fixture('Dim i As Long\nFor i = 1 To 30000\nNext i'))}catch(e){return String(e).includes('Step budget')}})
 await test('cancellation',async()=>{const pending=run(s.modules);runtime.cancel();try{await pending}catch(e){return e.message==='Cancelled'}})
 import CFB from './vendor/cfb.mjs'
-// Synthetic, metadata-minimal container. Not an Office-generated file.
 function container(book){
  const bytes=s=>[...new TextEncoder().encode(s)],rec=(id,b=[])=>[id,0,b.length,0,0,0,...b]
  function literal(b){const stream=[];for(let i=0;i<b.length;i+=8)stream.push(0,...b.slice(i,i+8));return Uint8Array.of(1,stream.length-1,176,...stream)}
@@ -36,4 +35,9 @@ function container(book){
  return new File([zipFiles(parts)],'synthetic.bin')
 }
 for(const book of ['workbook.xml','workbook.bin'])await test('synthetic package '+book,async()=>{const p=await extract([container(book)]);return p.modules[0].visible[0]==='Option Explicit'&&p.refs[0]==='Example'})
+const check=modules=>runtime.request('fixtures',1,{modules,id:0},{engine:'vba',operation:'preflight'})
+await test('sample preflight without simulation',async()=>{const r=await check(s.modules);return !r.refusal&&r.members.filter(x=>x.label==='Value').length===3&&!r.history})
+await test('preflight reports unsupported member',async()=>{const r=await check(await fixture('Range("A1").ClearContents'));return r.refusal.includes('ClearContents')&&r.members.some(x=>x.label==='ClearContents')})
+await test('repeated writes collapse to no change',async()=>{const r=await run(await fixture('Range("A1").Value = 1\nRange("A1").Value = Empty'));return !r.diff.length&&r.history.length===2&&r.history[1].before.value===1})
 log('Finished')
+results.dataset.finished='true'

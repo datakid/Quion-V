@@ -68,7 +68,6 @@ export function analyze(modules){
  for(const d of defs)if(d.kind==='variable'&&!d.refs.length)lint.push({...d,label:'Unused: '+d.label})
  return {rows,defs,calls,lint,findings,procs}
 }
-// Only local, straight-line, scalar declarations and assignments can be rewritten.
 export function rename(a,m,d,name){
  if(!d||d.kind!=='variable'||d.scope==null||!/^v[A-Za-z]\w{0,38}$/.test(name)||a.defs.some(x=>x.k===key(name))||a.rows.flat().some(r=>r.t.some(t=>t.k===key(name))))throw Error('Choose a local variable and a unique name starting with v and a letter.')
  const p=a.defs[d.scope],lines=[...m.visible],rows=a.rows[d.mi]

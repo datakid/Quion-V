@@ -1,3 +1,4 @@
+import {enhance} from './choices.js'
 import {Runtime} from '../../packages/kit-runtime/index.js'
 import {zipFiles} from '../../packages/kit-io/index.js'
 import {sample} from './sample.js'
@@ -9,14 +10,16 @@ const icon=n=>`<i data-lucide="${n}"></i>`,icons=()=>window.lucide?.createIcons(
 const rt=new Runtime(new URL('../../engines/vba/worker.js',import.meta.url)),dialog=$('dialog'),view=$('view'),tools=$('tools')
 let project,a,mi=0,line=0,page='Inspector',mode='Source',rev=0,toast,entry,paused,preview,closed=new Set,analysisTab='Findings'
 const current=()=>project.modules[mi],request=(operation,payload)=>rt.request('v',rev,payload,{engine:'vba',operation})
-function modal(title,html){$('heading').textContent=title;$('content').innerHTML=html;if(!dialog.open)dialog.showModal();icons()}
+function modal(title,html){$('heading').textContent=title;$('content').innerHTML=html;enhance(dialog);if(!dialog.open)dialog.showModal();icons()}
 function notice(s){clearTimeout(toast);$('message').textContent=s;$('message').hidden=false;toast=setTimeout(()=>$('message').hidden=true,3000)}
 $('close').onclick=()=>dialog.close()
-$('theme').onclick=()=>{const ink=document.documentElement.classList.toggle('ink');$('theme').innerHTML=icon(ink?'sun':'moon');icons()}
+$('theme').value=document.documentElement.dataset.theme
+enhance(document.querySelector('header'))
+document.querySelector('kbd').textContent=/Mac|iPhone|iPad/.test(navigator.platform)?'⌘ K':'Ctrl K'
 $('help').onclick=()=>modal('Quion V',`<p>VBA inspector and sandbox · Independent software, not affiliated with Microsoft.</p><p>Files stay in this tab. Source analysis is partial. No clean report guarantees safety. Workbook macros never run. Only a small language subset is simulated on request for sample or standalone code.</p><p>Standard Office protection fields are refused even on many unlocked workbooks. Use authorized unlocked exports. No forms, system access, formula recalculation or workbook write-back.</p><p>Ctrl / ⌘ K · Search project<br>Click a bound name to see definitions and references.</p>`)
 $('explore').onclick=()=>document.body.classList.toggle('show')
 $('open').onclick=()=>{
- modal('Open file',`<p>Select one workbook (.xlsm, .xlam, .xlsb) or one or more authorized source exports (.bas, .cls, .frm). Maximum 8 MiB.</p><p>Do not submit protected projects. If lock status cannot be verified, use unlocked exports.</p><label>Source encoding <select id="enc"><option value="">Auto · ASCII or BOM</option><option>utf-8</option><option>windows-1252</option><option>shift_jis</option><option>utf-16le</option></select></label><input id="files" type="file" multiple accept=".xlsm,.xlam,.xlsb,.bas,.cls,.frm"><button class="primary" id="load">Inspect files</button><button id="reset">Open sample project</button>`)
+ modal('Open file',`<p>Select one workbook (.xlsm, .xlam, .xlsb) or one or more authorized source exports (.bas, .cls, .frm). Maximum 8 MiB.</p><p>Do not submit protected projects. If lock status cannot be verified, use unlocked exports.</p><h3>Source encoding</h3><select id="enc" aria-label="Source encoding"><option value="">Auto · ASCII or BOM</option><option>utf-8</option><option>windows-1252</option><option>shift_jis</option><option>utf-16le</option></select><input aria-label="Select workbook or source files" id="files" type="file" multiple accept=".xlsm,.xlam,.xlsb,.bas,.cls,.frm"><button class="primary" id="load">Inspect files</button><button id="reset">Open sample project</button>`)
  $('load').onclick=()=>{const files=[...$('files').files];if(files.length)load({files,encoding:$('enc').value})}
  $('reset').onclick=()=>load({sample:sample()})
 }
@@ -66,7 +69,7 @@ function inspect(){
  $('rename').onclick=()=>{
   const choices=a.defs.filter(x=>x.kind==='variable'&&x.scope!=null&&x.mi===mi)
   if(!choices.length)return notice('No local variables identified')
-  modal('Rename local',`<p>Only simple scalar procedures. Rewrites a separate UTF-8 copy, never the input.</p><select id="symbol">${choices.map(x=>`<option value="${x.id}">${esc(a.defs[x.scope].label+' · '+x.label)}</option>`).join('')}</select><input id="newname" placeholder="vNewName"><button id="preview" class="primary">Check and preview</button><div id="patch"></div>`)
+  modal('Rename local',`<p>Only simple scalar procedures. Rewrites a separate UTF-8 copy, never the input.</p><select id="symbol" aria-label="Local variable">${choices.map(x=>`<option value="${x.id}">${esc(a.defs[x.scope].label+' · '+x.label)}</option>`).join('')}</select><input aria-label="New name" id="newname" placeholder="vNewName"><button id="preview" class="primary">Check and preview</button><div id="patch"></div>`)
   $('preview').onclick=()=>{try{const changed=rename(a,m,a.defs[+$('symbol').value],$('newname').value);const text=m.raw.split(/(\r\n|\r|\n)/).map((s,i)=>i%2?s:m.map[i/2]?changed[m.map[i/2]-1]:s).join('');$('patch').innerHTML=`<pre>${esc(text)}</pre><button id="savecopy">Download preview</button>`;$('savecopy').onclick=()=>save(new Blob(['\ufeff',text]),'renamed.'+ext(m))}catch(e){$('patch').textContent=e.message}}
  }
 }
@@ -77,16 +80,31 @@ function analysis(){
 }
 function sandbox(){
  tools.innerHTML=`<div class="title">${icon('box')}Virtual workbook</div>`
- const book=project.book;view.innerHTML=`<div class="panel"><p>${project.path?'Workbook procedures are inspection-only.':project.sample?'Synthetic fixture.':'Standalone source · blank virtual workbook.'} Explicit simulation only. No host access or recalculation. Every run starts with a fresh copy.</p><div class="line2"><select id="entry" aria-label="Procedure">${a.procs.map(d=>`<option value="${d.id}" ${entry===d.id?'selected':''}>${esc(project.modules[d.mi].name+'.'+d.label)}</option>`).join('')}</select><button class="primary" id="simulate">${icon('play')}Simulate</button>${btn('step','step-forward','Step')}${btn('stop','square','Stop')}</div><div id="result" aria-live="polite"></div><h2>Snapshot${project.snapshotWarning?' unavailable':' · '+esc(book.active)+' (active)'}</h2><p>${esc(project.snapshotWarning||'Sparse addresses · absent coordinates are blank. First 100 stored cells per sheet.')}</p><pre>${project.snapshotWarning?'':esc([...book.sheets].map(([s,c])=>s+'\n'+[...c].slice(0,100).map(([k,v])=>k+' '+JSON.stringify(v)).join('\n')).join('\n'))}</pre></div>`
+ const book=project.book;view.innerHTML=`<div class="panel"><p>${project.path?'Workbook procedures are inspection-only.':project.sample?'Synthetic fixture.':'Standalone source · blank virtual workbook.'} Explicit simulation only. No host access or recalculation. Every run starts with a fresh copy.</p><div class="line2"><select id="entry" aria-label="Procedure">${a.procs.map(d=>`<option value="${d.id}" ${entry===d.id?'selected':''}>${esc(project.modules[d.mi].name+'.'+d.label)}</option>`).join('')}</select>${btn('check','list-checks','Preflight')}<button class="primary" id="simulate">${icon('play')}Simulate</button>${btn('step','step-forward','Step')}${btn('stop','square','Stop')}</div><div id="result" aria-live="polite"></div><h2>Snapshot${project.snapshotWarning?' unavailable':' · '+esc(book.active)+' (active)'}</h2><p>${esc(project.snapshotWarning||'Sparse addresses · absent coordinates are blank. First 100 stored cells per sheet.')}</p><pre>${project.snapshotWarning?'':esc([...book.sheets].map(([s,c])=>s+'\n'+[...c].slice(0,100).map(([k,v])=>k+' '+JSON.stringify(v)).join('\n')).join('\n'))}</pre></div>`
+ enhance(view)
  let ticket=0
- $('entry').onchange=()=>{ticket++;rt.cancel();entry=+$('entry').value;paused=null;$('result').replaceChildren()}
- $('simulate').disabled=$('step').disabled=!!project.path||entry==null
- $('stop').onclick=()=>{ticket++;rt.cancel();paused=null;$('result').textContent='Cancelled · zero committed changes'}
- async function run(step){const active=++ticket,target=$('result');target.textContent='Checking supported nodes…'
+ const cell=v=>`<span class="typed">${esc(v.type)}</span> ${esc(v.value??'')}${v.formula!=null?' · ='+esc(v.formula):''}`
+ const table=rows=>`<div class="scroll"><table><thead><tr><th>Cell</th><th>Before</th><th>After</th><th>Line</th></tr></thead><tbody>${rows.slice(0,150).map(x=>`<tr><td>${esc(x.name+'!'+x.ref)}</td><td>${cell(x.before)}</td><td>${cell(x.after)}</td><td><button data-go="${x.span.mi}:${x.span.line-1}">L${x.span.line}</button></td></tr>`).join('')}</tbody></table></div>${rows.length>150?'<p>First 150 shown. Full list in run data.</p>':''}`
+ function busy(value){
+  $('check').disabled=$('simulate').disabled=$('step').disabled=value||!!project.path||entry==null
+  $('stop').disabled=!value&&!paused
+ }
+ $('check').onclick=async()=>{
+  const active=++ticket,target=$('result');paused=null;busy(true);target.textContent='Checking procedure…'
+  try{
+   const report=await request('preflight',{modules:project.modules,id:entry})
+   if(active!==ticket||!target.isConnected)return
+   target.innerHTML=`<h2>Preflight · ${report.refusal?'Refused':'Accepted'}</h2><p>${esc(report.entry)} · No statements executed.</p><p>${esc(report.refusal||'Accepted by the subset compiler. Runtime values and limits still apply.')}</p><h3>Member candidates · ${report.members.length}</h3><p>Selected procedure only. Signature hints are not binding guarantees.</p>`+report.members.slice(0,150).map(x=>link(x,x.label+' · '+x.signature+' · '+x.source)).join('')+(report.members.length>150?'<p>First 150 shown.</p>':'');icons()
+  }catch(e){if(active===ticket)target.textContent=e.message}finally{if(active===ticket&&target.isConnected)busy(false)}
+ }
+ $('entry').onchange=()=>{ticket++;rt.cancel();entry=+$('entry').value;paused=null;busy(false);$('result').replaceChildren()}
+ busy(false)
+ $('stop').onclick=()=>{ticket++;rt.cancel();paused=null;busy(false);$('result').textContent='Cancelled · zero committed changes'}
+ async function run(step){const active=++ticket,target=$('result');busy(true);target.textContent='Checking supported nodes…'
   try{const result=await request('simulate',{modules:project.modules,id:entry,snapshot:book,pauseAt:step?(paused?.steps??-1)+1:null});if(active!==ticket||!target.isConnected)return;paused=result.status==='Paused'?result:null
    const summary=paused?'Paused before line '+result.span.line:`Complete · ${result.diff.length} net changes · ${result.history.length} writes`
-   target.innerHTML=`<h2>${summary}</h2><pre>${esc(JSON.stringify(result,null,2))}</pre>`
-  }catch(e){if(active!==ticket||!target.isConnected)return;paused=null;target.textContent=(e.message||e)+' · zero committed changes'}
+   target.innerHTML=`<h2>${summary}</h2>${paused?link({...result.span,line:result.span.line-1},result.frame+' · Open source')+'<h3>Locals</h3><pre>'+esc(JSON.stringify(result.locals,null,2))+'</pre>':(result.diff.length?table(result.diff):'<p>No net cell changes.</p>')+(result.history.length?`<details><summary>Write journal · ${result.history.length}</summary>${table(result.history)}</details>`:'')}${result.output.length?'<h3>Debug output</h3>'+result.output.slice(0,100).map(x=>`<p>${cell(x)}</p>`).join(''):''}<details><summary>Run data · ${result.steps} steps</summary><pre>${esc(JSON.stringify(result,null,2))}</pre></details>`;icons()
+  }catch(e){if(active!==ticket||!target.isConnected)return;paused=null;target.textContent=(e.message||e)+' · zero committed changes'}finally{if(active===ticket&&target.isConnected)busy(false)}
  }
  $('simulate').onclick=()=>run(false);$('step').onclick=()=>run(true)
 }

@@ -40,7 +40,6 @@ function compound(b){
   if(streams.has('encryptedpackage')||streams.has('encryptioninfo'))fail('Encrypted workbook — supply an authorized unencrypted export.')
   const get=k=>{let data=streams.get(k.toLowerCase());check(data);return new Uint8Array(data)}
   const meta=decode(get('PROJECT'),'windows-1252')
-  // Do not decode protection fields, read dir, or decompress source when protection is uncertain.
   if(/(?:^|[\r\n])\s*(?:CMG|DPB|GC)\s*=/i.test(meta)||meta.includes('\0'))fail('Locked or unverified protection — provide an authorized unlocked .bas, .cls or .frm export.')
   check(/^ID=/im.test(meta)&&/^(Module|Class|Document|BaseClass)=/im.test(meta))
   const d=inflate(get('VBA/dir')),view=new DataView(d.buffer),u=p=>view.getUint16(p,true),l=p=>view.getUint32(p,true)

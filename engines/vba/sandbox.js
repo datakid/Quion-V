@@ -11,8 +11,8 @@ function cast(kind,v){
  if(v.value>=max||v.value< -max)fault(6)
  return val(defaults.get(kind).type,v.value)
 }
-function compile(modules,id){
- const a=analyze(modules),p=a.procs.find(d=>d.id===id)
+function compile(modules,id,a=analyze(modules)){
+ const p=a.procs.find(d=>d.id===id)
  if(!p)throw Error('Select a procedure')
  const m=modules[p.mi],rows=a.rows[p.mi],code=[],slots=new Map,stack=[];let units=0
  const bad=(r,x)=>{throw Error(`Unsupported ${x?.text||m.visible[r.line].trim()||'syntax'} at ${modules[r.mi].name}:${r.line+1}:${(x?.col||0)+1}–${(x?.col||0)+(x?.text.length||m.visible[r.line].length)}`)}
@@ -75,6 +75,21 @@ function compile(modules,id){
   if(i!==t.length)bad(r,t[i])
  }
  if(stack.length)bad(rows[p.end]);return {code,slots,p}
+}
+export function preflight({modules,id}){
+ const a=analyze(modules),p=a.procs.find(d=>d.id===id)
+ if(!p)throw Error('Select a procedure')
+ const signatures=new Map([['worksheets','Literal sheet name'],['range','Single literal A1 address'],['cells','One-based row and column'],['value','Single cell, no recalculation'],['print','Debug output only'],['count','Collection size'],['add','Append one value'],['number','Current error number']])
+ let refusal=null
+ try{compile(modules,id,a)}catch(e){refusal=e.message}
+ const members=[]
+ for(const r of a.rows[p.mi].slice(p.line+1,p.end??p.line+1)){
+  r.t.forEach((x,i)=>{
+   if(r.t[i-1]?.k!=='.'&&!['worksheets','range','cells','rows','columns','activeworkbook','activesheet','thisworkbook','worksheetfunction'].includes(x.k))return
+   members.push({mi:p.mi,line:r.line,col:x.col,label:x.text,signature:signatures.get(x.k)??(refusal?'Unverified':'Local field'),source:modules[p.mi].visible[r.line].trim()})
+  })
+ }
+ return {entry:modules[p.mi].name+'.'+p.label,members,refusal}
 }
 export function simulate({modules,id,snapshot,pauseAt}){
  const {code,slots,p}=compile(modules,id),book=new VirtualBook(snapshot),output=[]

@@ -1,0 +1,39 @@
+import {sample} from './apps/v/sample.js'
+import {snapshot} from './apps/v/snapshot.js'
+import {Runtime} from './packages/kit-runtime/index.js'
+import {zipFiles} from './packages/kit-io/index.js'
+import {traverse} from './packages/kit-io/container.js'
+import {inflate,extract} from './engines/vba/extract.js'
+import {analyze,rename} from './engines/vba/analyze.js'
+import {blank} from './engines/vba/workbook.js'
+const results=document.querySelector('#results'),runtime=new Runtime(new URL('./engines/vba/worker.js',import.meta.url)),s=sample()
+function log(t){console.log(t);results.textContent+=t+'\n'}
+async function test(name,fn){try{if(!await fn())throw Error('unexpected result');log('PASS '+name)}catch(e){log('FAIL '+name+': '+e)}}
+const run=(modules,id=0,pauseAt)=>runtime.request('fixtures',1,{modules,id,pauseAt,snapshot:s.book},{engine:'vba',operation:'simulate'})
+const fixture=async body=>(await extract([new File(['Attribute VB_Name = "Demo"\r\nOption Explicit\nSub Main()\n'+body+'\nEnd Sub'],'demo.bas')])).modules
+await test('MS-OVBA literal and copy',()=>new TextDecoder().decode(inflate(Uint8Array.of(1,5,176,8,65,66,67,0,32)))==='ABCABC')
+await test('source mapping and ZIP',async()=>{const [m]=await fixture('Dim x As Long');return m.map[0]===null&&m.map[1]===1&&m.eols.length===2&&(await traverse(zipFiles(new Map([[m.path,m.bytes]])))).get(m.path).every((x,i)=>x===m.bytes[i])})
+await test('findings and call edges',()=>{const a=analyze(s.modules);return a.findings.length===3&&a.calls.some(c=>c.label.includes('RefreshReport → BuildReport')&&c.target===0)})
+await test('definitions, scoped rename and comment preservation',async()=>{const modules=await fixture("Dim x As Long\nX = 1 ' x"),a=analyze(modules);return rename(a,modules[0],a.defs[1],'vTotal')[3]==="vTotal = 1 ' x"})
+await test('explicit sample run and immutable input',async()=>{const r=await run(s.modules);return r.diff.length===2&&r.output[0].value===6100&&!s.book.sheets.get('Sales').has('F2')})
+await test('step replay',async()=>{const r=await run(s.modules,0,2);return r.steps===2&&r.status==='Paused'&&r.span.line===7})
+await test('unsupported node refuses before writes',async()=>{try{await run(await fixture('Range("A1").Value = 5\nUnknownThing 2'))}catch(e){return String(e).includes('UnknownThing at Demo:4:1')}})
+await test('array, collection and error state',async()=>{const r=await run(await fixture('Dim a(1 To 2) As Long\nDim c As New Collection\na(1) = 3\nc.Add a(1)\nDebug.Print c.Count\nOn Error Resume Next\nDebug.Print a(3)\nDebug.Print Err.Number'));return r.output[0].value===1&&r.output[1].value===9})
+await test('sparse snapshot and formula cache',()=>{const p=new Map([['xl/workbook.xml','<workbook xmlns:r="x"><sheet name="Q" r:id="x"/></workbook>'],['xl/_rels/workbook.xml.rels','<Relationships><Relationship Id="x" Target="worksheets/sheet1.xml"/></Relationships>'],['xl/worksheets/sheet1.xml','<sheet><c r="A9"><f>1+1</f><v>2</v></c><c r="A10"><f>1</f></c></sheet>']].map(([k,s])=>[k,new TextEncoder().encode(s)])),b=snapshot(p),c=b.sheets.get(b.active);return c.get('A9').value===2&&!c.has('A8')&&c.get('A10').type==='Uncached'})
+await test('class fields and typed defaults',async()=>{const modules=await fixture('Dim item As New Record\nitem.total = item.Total + 5\nDebug.Print item.Total');modules.push((await extract([new File(['Public Total As Long'],'Record.cls')])).modules[0]);return (await run(modules)).output[0].value===5})
+await test('step budget',async()=>{try{await run(await fixture('Dim i As Long\nFor i = 1 To 30000\nNext i'))}catch(e){return String(e).includes('Step budget')}})
+await test('cancellation',async()=>{const pending=run(s.modules);runtime.cancel();try{await pending}catch(e){return e.message==='Cancelled'}})
+import CFB from './vendor/cfb.mjs'
+// Synthetic, metadata-minimal container. Not an Office-generated file.
+function container(book){
+ const bytes=s=>[...new TextEncoder().encode(s)],rec=(id,b=[])=>[id,0,b.length,0,0,0,...b]
+ function literal(b){const stream=[];for(let i=0;i<b.length;i+=8)stream.push(0,...b.slice(i,i+8));return Uint8Array.of(1,stream.length-1,176,...stream)}
+ const c=CFB.utils.cfb_new(),add=(p,b)=>CFB.utils.cfb_add(c,p,b),name=bytes('Report')
+ add('PROJECT',Uint8Array.from(bytes('ID="fixture"\r\nModule=Report\r\n')))
+ add('VBA/dir',literal([...rec(3,[228,4]),...rec(22,bytes('Example')),...rec(15,[1,0]),...rec(19,[0,0]),...rec(25,name),...rec(26,name),...rec(49,[0,0,0,0]),...rec(33),...rec(43)]))
+ add('VBA/Report',literal(bytes('Option Explicit\r\n')))
+ const parts=new Map([['_rels/.rels',`<Relationships><Relationship Type="fixture/officeDocument" Target="xl/${book}"/></Relationships>`],['xl/'+book,'<workbook/>'],['xl/_rels/'+book+'.rels','<Relationships><Relationship Type="http://schemas.microsoft.com/office/2006/relationships/vbaProject" Target="vbaProject.bin"/></Relationships>'],['[Content_Types].xml','<Types><Default Extension="bin" ContentType="application/vnd.ms-office.vbaProject"/></Types>'],['xl/vbaProject.bin',new Uint8Array(CFB.write(c,{type:'array'}))]])
+ return new File([zipFiles(parts)],'synthetic.bin')
+}
+for(const book of ['workbook.xml','workbook.bin'])await test('synthetic package '+book,async()=>{const p=await extract([container(book)]);return p.modules[0].visible[0]==='Option Explicit'&&p.refs[0]==='Example'})
+log('Finished')

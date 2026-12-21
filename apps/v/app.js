@@ -1,0 +1,109 @@
+import {Runtime} from '../../packages/kit-runtime/index.js'
+import {zipFiles} from '../../packages/kit-io/index.js'
+import {sample} from './sample.js'
+import {blank} from '../../engines/vba/workbook.js'
+import {snapshot} from './snapshot.js'
+import {rename,lex} from '../../engines/vba/analyze.js'
+const $=id=>document.getElementById(id),esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
+const icon=n=>`<i data-lucide="${n}"></i>`,icons=()=>window.lucide?.createIcons(),btn=(id,ic,label='',title=label)=>`<button id="${id}" title="${title}" aria-label="${title}">${icon(ic)}${label}</button>`
+const rt=new Runtime(new URL('../../engines/vba/worker.js',import.meta.url)),dialog=$('dialog'),view=$('view'),tools=$('tools')
+let project,a,mi=0,line=0,page='Inspector',mode='Source',rev=0,toast,entry,paused,preview,closed=new Set,analysisTab='Findings'
+const current=()=>project.modules[mi],request=(operation,payload)=>rt.request('v',rev,payload,{engine:'vba',operation})
+function modal(title,html){$('heading').textContent=title;$('content').innerHTML=html;if(!dialog.open)dialog.showModal();icons()}
+function notice(s){clearTimeout(toast);$('message').textContent=s;$('message').hidden=false;toast=setTimeout(()=>$('message').hidden=true,3000)}
+$('close').onclick=()=>dialog.close()
+$('theme').onclick=()=>{const ink=document.documentElement.classList.toggle('ink');$('theme').innerHTML=icon(ink?'sun':'moon');icons()}
+$('help').onclick=()=>modal('Quion V',`<p>VBA inspector and sandbox · Independent software, not affiliated with Microsoft.</p><p>Files stay in this tab. Source analysis is partial. No clean report guarantees safety. Workbook macros never run. Only a small language subset is simulated on request for sample or standalone code.</p><p>Standard Office protection fields are refused even on many unlocked workbooks. Use authorized unlocked exports. No forms, system access, formula recalculation or workbook write-back.</p><p>Ctrl / ⌘ K · Search project<br>Click a bound name to see definitions and references.</p>`)
+$('explore').onclick=()=>document.body.classList.toggle('show')
+$('open').onclick=()=>{
+ modal('Open file',`<p>Select one workbook (.xlsm, .xlam, .xlsb) or one or more authorized source exports (.bas, .cls, .frm). Maximum 8 MiB.</p><p>Do not submit protected projects. If lock status cannot be verified, use unlocked exports.</p><label>Source encoding <select id="enc"><option value="">Auto · ASCII or BOM</option><option>utf-8</option><option>windows-1252</option><option>shift_jis</option><option>utf-16le</option></select></label><input id="files" type="file" multiple accept=".xlsm,.xlam,.xlsb,.bas,.cls,.frm"><button class="primary" id="load">Inspect files</button><button id="reset">Open sample project</button>`)
+ $('load').onclick=()=>{const files=[...$('files').files];if(files.length)load({files,encoding:$('enc').value})}
+ $('reset').onclick=()=>load({sample:sample()})
+}
+async function load(payload){
+ dialog.close();const version=++rev;notice('Reading project…')
+ try{const result=await request('inspect',payload);if(rev!==version)return
+  if(result.xml)try{result.book=snapshot(result.xml)}catch{result.snapshotWarning='Snapshot unavailable: unsupported worksheet XML.'}
+  if(result.path&&!result.xml)result.snapshotWarning='XLSB worksheet snapshots are not supported.'
+  delete result.xml;project=result;a=result.a;project.title=result.sample?'SalesReport.xlsm':payload.files.length===1?payload.files[0].name:'Source exports';project.book??=blank()
+  closed.clear();$('search').value='';mi=line=0;entry=a.procs[0]?.id;paused=preview=null;page='Inspector';mode='Source';analysisTab='Findings';render()
+ }catch(e){if(rev===version)modal('Inspection stopped',`<p>${esc(e.message||e)}</p><p>No changes applied.</p>`)}finally{if(rev===version)$('message').hidden=true}
+}
+function link(loc,label,ic='arrow-up-right',suffix=true){return `<button class="row" data-go="${loc.mi}:${loc.line}">${icon(ic)}<span>${esc(label)}</span>${suffix?`<small>L${loc.line+1}</small>`:''}</button>`}
+const kinds={'Standard':['Modules','file-code-2'],'Class':['Class modules','box'],'Document':['Documents','sheet'],'Form':['Forms','panels-top-left']}
+function tree(){const q=$('search').value.trim().toLowerCase();let html=''
+ if(q){let hits=[];project.modules.forEach((m,i)=>{m.raw.split(/\r\n|\r|\n/).forEach((s,j)=>{if(s.toLowerCase().includes(q)&&hits.length<150)hits.push(`<button class="row" data-raw="${i}:${j}"><span>${esc(m.name+' · '+s.trim())}</span><small>R${j+1}</small></button>`)})});html=`<h3>Raw matches · ${hits.length}${hits.length===150?'+':''}</h3>`+hits.join('')}
+ else{html=`<div class="file">${icon('file-spreadsheet')}<span>${esc(project.title)}</span>${project.sample?'<small>Sample</small>':''}</div>`
+ for(const [kind,[label,ic]] of Object.entries(kinds)){
+  const items=project.modules.map((m,i)=>m.kind===kind?`<button class="row module ${mi===i?'chosen':''}" data-go="${i}:0">${icon(ic)}<span>${esc(m.name)}</span></button>`:'').filter(Boolean)
+  if(items.length)html+=`<button class="group" data-kind="${kind}" aria-expanded="${!closed.has(kind)}">${icon(closed.has(kind)?'chevron-right':'chevron-down')}${icon('folder')}${label}<small>${items.length}</small></button>`+(closed.has(kind)?'':items.join(''))
+ }}
+ $('tree').innerHTML=html;$('outline').innerHTML=`<h3>Procedure outline</h3>`+(a.procs.filter(d=>d.mi===mi).map(d=>link(d,d.label,'square-function')).join('')||'<p>No procedures identified</p>');icons()
+}
+$('search').oninput=()=>project&&tree()
+window.addEventListener('keydown',e=>{if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='k'&&!dialog.open){e.preventDefault();document.body.classList.add('show');$('search').focus()}if(e.key==='Escape')document.body.classList.remove('show')})
+function finding(d){return `<button class="finding" data-go="${d.mi}:${d.line}">${icon(({'Object creation':'box','Auto-run':'zap','File access':'file','Registry':'database','Network':'globe'})[d.label]||'terminal')}<div><strong>${esc(d.label)}</strong><code>${esc(d.text)}</code><small>${esc(d.module)} · Ln ${d.line+1}</small></div></button>`}
+function right(){
+ $('right').innerHTML=`<h2>${icon('shield-alert')}Static findings <span class="count">${a.findings.length}</span></h2><p>Potential effects only. A clean report does not guarantee safety.</p>${a.findings.slice(0,5).map(finding).join('')}<button class="review" id="review">Review analysis ${icon('arrow-right')}</button><section id="refs"><h2>${icon('library')}References <span class="count">${project.refs.length}</span></h2>${project.refs.slice(0,20).map(s=>`<div class="row">${icon('book-open')}${esc(s)}</div>`).join('')||'<p>No reference metadata available.</p>'}</section>`
+ $('review').onclick=()=>{analysisTab='Findings';switchPage('Analysis')}
+}
+function status(){const m=current(),eols=m.eols.map(x=>x==='\r\n'?'CRLF':x==='\r'?'CR':'LF').join('/')
+ $('counts').textContent=`${project.modules.length} modules  ·  ${a.procs.length} procedures  ·  ${a.findings.length} findings`
+ $('position').textContent=[page==='Inspector'?'Ln '+(line+1):page,m.encoding.toUpperCase(),eols].filter(Boolean).join('   ·   ')
+}
+function mark(n){view.querySelector('.current')?.classList.remove('current');line=n;$('l'+n)?.classList.add('current');status()}
+function inspect(){
+ const m=current(),raw=mode==='Raw',formatted=mode==='Format',rows=a.rows[mi]
+ tools.innerHTML=`<div class="title">${icon(kinds[m.kind][1])}<strong>${esc(m.name)}</strong><span>${m.kind}</span></div><div class="controls"><button id="source">Source</button><button id="raw">Raw</button><hr>${btn('format','align-left','','Indent preview')}${btn('rename','text-cursor-input','','Rename local')}${btn('copy','copy','','Copy view')}</div>`
+ const lines=raw?m.raw.split(/\r\n|\r|\n/):formatted?rows.map(r=>r.formatted):m.visible
+ view.innerHTML='<div id="code">'+lines.map((s,n)=>{
+  let out='',pos=0;for(const t of (mode==='Source'?rows[n].tokens:lex(s))){out+=esc(s.slice(pos,t.col))+`<span class="${t.type}"${t.def!=null?` data-def="${t.def}"`:''}>${esc(t.text)}</span>`;pos=t.col+t.text.length}
+  return `<div class="codeLine" id="l${n}" data-line="${n}"><span class="ln">${n+1}</span>${out+esc(s.slice(pos))}</div>`
+ }).join('')+'</div>'
+ $(mode.toLowerCase()).classList.add('active');mark(line);view.scrollTop=Math.max(0,($('l'+line)?.offsetTop||0)-120)
+ for(const next of ['Source','Raw','Format'])$(next.toLowerCase()).onclick=()=>{if((next==='Raw')!==raw)line=raw?(m.map[line]||1)-1:Math.max(0,m.map.indexOf(line+1));mode=next;inspect();icons();if(formatted!== (mode==='Format')&&mode==='Format')notice('Indent preview only · originals unchanged')}
+ $('copy').onclick=async()=>{try{await navigator.clipboard.writeText(raw?m.raw:lines.join(m.eols[0]||'\n'));notice('Copied view')}catch{notice('Clipboard unavailable · select text to copy')}}
+ $('rename').onclick=()=>{
+  const choices=a.defs.filter(x=>x.kind==='variable'&&x.scope!=null&&x.mi===mi)
+  if(!choices.length)return notice('No local variables identified')
+  modal('Rename local',`<p>Only simple scalar procedures. Rewrites a separate UTF-8 copy, never the input.</p><select id="symbol">${choices.map(x=>`<option value="${x.id}">${esc(a.defs[x.scope].label+' · '+x.label)}</option>`).join('')}</select><input id="newname" placeholder="vNewName"><button id="preview" class="primary">Check and preview</button><div id="patch"></div>`)
+  $('preview').onclick=()=>{try{const changed=rename(a,m,a.defs[+$('symbol').value],$('newname').value);const text=m.raw.split(/(\r\n|\r|\n)/).map((s,i)=>i%2?s:m.map[i/2]?changed[m.map[i/2]-1]:s).join('');$('patch').innerHTML=`<pre>${esc(text)}</pre><button id="savecopy">Download preview</button>`;$('savecopy').onclick=()=>save(new Blob(['\ufeff',text]),'renamed.'+ext(m))}catch(e){$('patch').textContent=e.message}}
+ }
+}
+function analysis(){
+ const tabs={Findings:a.findings,Diagnostics:a.lint,Symbols:a.defs,Calls:a.calls,References:project.refs}
+ tools.innerHTML=Object.entries(tabs).map(([k,v])=>`<button data-tab="${k}" class="${k===analysisTab?'active':''}">${k} ${v.length}</button>`).join('')
+ const data=tabs[analysisTab];view.innerHTML=`<div class="panel"><h2>${analysisTab}</h2><p>Partial static review · unresolved members are not confirmed targets. No safety guarantee.</p>`+(data.slice(0,500).map(d=>typeof d==='string'?`<p>${esc(d)}</p>`:d.id!=null&&analysisTab==='Symbols'?`<button data-def="${d.id}" class="row">${esc(d.label+' · '+d.kind+' · '+d.access)}<small>${d.refs.length} refs</small></button>`:link(d,project.modules[d.mi].name+':'+(d.col+1||1)+' · '+d.label+(d.text?' · '+d.text:''))).join('')||'<p>No entries identified.</p>')+(data.length>500?'<p>First 500 shown.</p>':'')+'</div>'
+}
+function sandbox(){
+ tools.innerHTML=`<div class="title">${icon('box')}Virtual workbook</div>`
+ const book=project.book;view.innerHTML=`<div class="panel"><p>${project.path?'Workbook procedures are inspection-only.':project.sample?'Synthetic fixture.':'Standalone source · blank virtual workbook.'} Explicit simulation only. No host access or recalculation. Every run starts with a fresh copy.</p><div class="line2"><select id="entry" aria-label="Procedure">${a.procs.map(d=>`<option value="${d.id}" ${entry===d.id?'selected':''}>${esc(project.modules[d.mi].name+'.'+d.label)}</option>`).join('')}</select><button class="primary" id="simulate">${icon('play')}Simulate</button>${btn('step','step-forward','Step')}${btn('stop','square','Stop')}</div><div id="result" aria-live="polite"></div><h2>Snapshot${project.snapshotWarning?' unavailable':' · '+esc(book.active)+' (active)'}</h2><p>${esc(project.snapshotWarning||'Sparse addresses · absent coordinates are blank. First 100 stored cells per sheet.')}</p><pre>${project.snapshotWarning?'':esc([...book.sheets].map(([s,c])=>s+'\n'+[...c].slice(0,100).map(([k,v])=>k+' '+JSON.stringify(v)).join('\n')).join('\n'))}</pre></div>`
+ let ticket=0
+ $('entry').onchange=()=>{ticket++;rt.cancel();entry=+$('entry').value;paused=null;$('result').replaceChildren()}
+ $('simulate').disabled=$('step').disabled=!!project.path||entry==null
+ $('stop').onclick=()=>{ticket++;rt.cancel();paused=null;$('result').textContent='Cancelled · zero committed changes'}
+ async function run(step){const active=++ticket,target=$('result');target.textContent='Checking supported nodes…'
+  try{const result=await request('simulate',{modules:project.modules,id:entry,snapshot:book,pauseAt:step?(paused?.steps??-1)+1:null});if(active!==ticket||!target.isConnected)return;paused=result.status==='Paused'?result:null
+   const summary=paused?'Paused before line '+result.span.line:`Complete · ${result.diff.length} net changes · ${result.history.length} writes`
+   target.innerHTML=`<h2>${summary}</h2><pre>${esc(JSON.stringify(result,null,2))}</pre>`
+  }catch(e){if(active!==ticket||!target.isConnected)return;paused=null;target.textContent=(e.message||e)+' · zero committed changes'}
+ }
+ $('simulate').onclick=()=>run(false);$('step').onclick=()=>run(true)
+}
+function render(){tree();right();document.querySelectorAll('[data-page]').forEach(b=>b.setAttribute('aria-current',b.dataset.page===page));view.scrollTop=view.scrollLeft=0;if(page==='Inspector')inspect();else if(page==='Analysis')analysis();else sandbox();status();icons()}
+function switchPage(next){if(!project)return;rt.cancel();paused=null;page=next;document.body.classList.remove('show');render()}
+document.addEventListener('click',e=>{
+ const el=e.target.closest('[data-go],[data-raw],[data-kind],[data-page],[data-tab],[data-def],[data-line]');if(!el||!project)return
+ const d=el.dataset
+ if(d.page)switchPage(d.page)
+ if(d.kind){closed.has(d.kind)?closed.delete(d.kind):closed.add(d.kind);tree()}
+ if(d.go||d.raw){dialog.close();[mi,line]=(d.go||d.raw).split(':').map(Number);mode=d.raw?'Raw':'Source';$('search').value='';closed.delete(current().kind);switchPage('Inspector')}
+ if(d.line)mark(+d.line)
+ if(d.tab){analysisTab=d.tab;analysis();icons()}
+ if(d.def){const x=a.defs[+d.def];modal(x.label,link(x,`Definition · ${project.modules[x.mi].name}`)+`<p>${x.refs.length} bound references</p>`+x.refs.slice(0,200).map(r=>link(r,project.modules[r.mi].name+' · col '+(r.col+1))).join(''))}
+})
+$('info').onclick=()=>{if(project){const m=current();modal('Project details',`<p>${esc(project.title)} · ${project.sample?'Synthetic sample':esc(project.path||'Standalone exports')}</p><p>${esc(m.path)} · ${m.bytes.length} bytes · offset ${m.offset} · ${esc(m.encoding)}</p><p>${m.map.length} raw lines · ${m.visible.length} visible. The ZIP manifest includes raw-to-visible mapping. R = raw line, L = visible line.</p>`)}}
+function save(blob,name){const el=document.createElement('a');el.href=URL.createObjectURL(blob);el.download=name;el.click();setTimeout(()=>URL.revokeObjectURL(el.href),30000)}
+function ext(m){return m.kind==='Standard'?'bas':m.kind==='Form'?'frm':'cls'}
+$('export').onclick=()=>{if(!project)return;try{const files=new Map,modules=project.modules.map(({bytes,raw,visible,...m},i)=>{const file=`${i+1}_${m.name.replace(/[^\w-]/g,'_').slice(0,80)}.${ext(m)}`;files.set(file,bytes);return {...m,file}});files.set('manifest.json',JSON.stringify({project:project.title,part:project.path,sample:!!project.sample,modules,refs:project.refs},null,2));save(zipFiles(files,16777216),'quion-v-modules.zip')}catch(e){notice(e.message)}}
+icons();load({sample:sample()})

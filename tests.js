@@ -81,5 +81,7 @@ await test('ReDim Preserve and bounds',async()=>await printed('Sub Main()\nDim a
 await test('Range from corners',async()=>await printed('Sub Main()\nRange(Cells(1, 1), Cells(3, 1)).Value = 2\nDebug.Print WorksheetFunction.Sum(Range(Cells(1, 1), Cells(3, 1)))\nEnd Sub')==='6')
 await test('error handler labels and Resume',async()=>await printed('Sub Main()\nOn Error GoTo Fail\nDebug.Print 1 / 0\nDebug.Print "after"\nExit Sub\nFail:\nDebug.Print Err.Number\nResume Next\nEnd Sub')==='11,after')
 await test('worksheet and range variables',async()=>await printed('Sub Main()\nDim ws As Worksheet\nDim r As Range\nSet ws = ActiveSheet\nws.Range("A1").Value = 4\nWith ws\n.Cells(2, 1).Value = 5\nEnd With\nSet r = ws.Range("A2")\nDebug.Print r.Value + ws.Cells(1, 1).Value & ws.Cells(Rows.Count, 1).End(xlUp).Row\nEnd Sub')==='92')
+await test('Split, Join, For Each arrays and sheets',async()=>await printed('Sub Main()\nDim a() As String\nDim v As Variant\nDim out As String\nDim ws As Worksheet\na = Split("x,y,z", ",")\nFor Each v In a\nout = out & v\nNext\nFor Each ws In Worksheets\nout = out & Worksheets.Count\nNext ws\nDebug.Print out & Join(a, "-") & Chr(65) & Asc("a") & StrReverse("ab")\nEnd Sub')==='xyz1x-y-zA97ba')
+await test('range Row, Column and Address',async()=>await printed('Sub Main()\nDim c As Range\nSet c = Range("B3")\nDebug.Print c.Row & c.Column & c.Address\nEnd Sub')==='32$B$3')
 log('Finished')
 results.dataset.finished='true'

@@ -30,6 +30,7 @@ export function analyze(modules){
     }
    }else if(['dim','const'].includes(first)||start&&t[1]?.type==='id'){
     if(t[1]){define(t[1],'variable',proc?.id??null,first);if(!k.includes('as'))lint.push(loc(t[1],'Implicit Variant: '+t[1].text))}
+    let depth=0;for(const [j,x] of t.entries()){if(x.k==='(')depth++;if(x.k===')')depth--;if(x.k===','&&!depth&&t[j+1]?.type==='id')define(t[j+1],'variable',proc?.id??null,first)}
    }
    for(let i=0;i<t.length;i++){
     const x=t[i];let rule=rules.find(([,re])=>re.test(x.text))?.[0]

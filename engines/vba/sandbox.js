@@ -64,6 +64,7 @@ function compile(modules,id,a=analyze(modules),graph=new Map){
   const isCell=()=>['worksheets','range','cells'].includes(peek())
   function atom(){const x=t[i];if(!x)bad(r)
    if(take('(')){const e=expr();need(')');return e}
+   if(take('not'))return {op:'not',value:expr(3)}
    if(x.type==='string')return str(literal())
    if(x.type==='number'){i++;if(!Number.isFinite(+x.k))bad(r,x);return num(+x.k)}
    if(take('true')||take('false'))return val('Boolean',x.k==='true')
@@ -75,7 +76,7 @@ function compile(modules,id,a=analyze(modules),graph=new Map){
    const d=proc(x);if(d?.kind==='function'&&!(d.id===p.id&&t[i+1]?.k!=='(')){i++;return call(d)}
    const e=location();if(slots.get(e.name).collection){need('.');need('count');e.op='count'}return e
   }
-  function expr(min=1){let left=atom();while(true){const prec=['*','/'].includes(peek())?4:['+','-'].includes(peek())?3:peek()==='&'?2:['=','<>','<','>','<=','>='].includes(peek())?1:0;if(prec<min)return left;left={op:next().k,left,right:expr(prec+1)}}}
+  function expr(min=1){let left=atom();while(true){const prec=['*','/'].includes(peek())?7:['+','-'].includes(peek())?6:peek()==='&'?5:['=','<>','<','>','<=','>='].includes(peek())?4:peek()==='and'?2:peek()==='or'?1:0;if(prec<min)return left;left={op:next().k,left,right:expr(prec+1)}}}
   if(take('call')){const d=proc(next());if(!d)bad(r,t[1]);emit('call',{value:call(d)})}
   else if(proc(t[0])&&t[1]?.k!=='='){const d=proc(next());emit('call',{value:call(d,true)})}
   else if(take('exit')){need(p.kind);emit('exit')}
@@ -140,7 +141,10 @@ export function simulate({modules,id,snapshot,pauseAt}){
    if(e.op==='local')return local(e)
    if(e.op==='cell')return cell(e)
    if(e.op==='count')return num(frame.get(e.name).values.length)
-   const a=read(e.left),b=read(e.right);if(a.type==='Null'||b.type==='Null')return val('Null',null)
+   const bool=v=>{if(v.type!=='Boolean')throw Error('Unsupported logical operand');return v.value}
+   if(e.op==='not')return val('Boolean',!bool(read(e.value)))
+   const a=read(e.left),b=read(e.right);if(e.op==='and'||e.op==='or'){const l=bool(a),r=bool(b);return val('Boolean',e.op==='and'?l&&r:l||r)}
+   if(a.type==='Null'||b.type==='Null')return val('Null',null)
    if(a.type==='Error'||b.type==='Error')fault(13)
    if(['=','<>','<','>','<=','>='].includes(e.op))return compare(e.op,a,b)
    const x=a.value,y=b.value;if(e.op==='&')return account(str(String(x??'')+String(y??'')))

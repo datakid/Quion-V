@@ -50,5 +50,6 @@ await test('recursive function and Exit',async()=>await printed('Sub Main()\nDeb
 await test('callee error reaches caller handler',async()=>await printed('Sub Main()\nOn Error Resume Next\nBoom\nDebug.Print Err.Number\nEnd Sub\nSub Boom()\nDebug.Print 1 / 0\nEnd Sub')==='11')
 await test('unsupported callee refuses before writes',async()=>(await check(await source('Sub Main()\nRange("A1").Value = 1\nBad\nEnd Sub\nSub Bad()\nUnknownThing\nEnd Sub'))).refusal.includes('UnknownThing'))
 await test('runaway recursion stops',async()=>{try{await printed('Sub Main()\nMain\nEnd Sub')}catch(e){return String(e).includes('Stack limit')}})
+await test('logical operators and precedence',async()=>await printed('Sub Main()\nDebug.Print Not 1 = 2 And 3 > 2\nDebug.Print True Or False And False\nEnd Sub')==='true,true')
 log('Finished')
 results.dataset.finished='true'

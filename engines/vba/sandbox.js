@@ -223,6 +223,21 @@ export function simulate({modules,id,snapshot,pauseAt}){
   const source=p.replace(/\[(!?)([^\]]*)\]|\[|\*+|\?|#|[^*?#\[]/g,(m,not,set)=>{if(m==='[')fault(93);if(set!==undefined)return set?'['+(not?'^':'')+set.replace(/[\\^]/g,'\\$&')+']':not?'!':'';return m[0]==='*'?'[\\s\\S]*':m==='?'?'[\\s\\S]':m==='#'?'[0-9]':m.replace(/[.+^${}()|\]\\]/g,'\\$&')})
   return new RegExp('^(?:'+source+')$').test(String(a.value??''))
  }
+ function text(v){
+  if(v.type==='Date'||v.type==='Error')throw Error('Unsupported '+v.type+' to text')
+  if(v.value==null)return ''
+  if(typeof v.value==='boolean')return v.value?'True':'False'
+  if(typeof v.value!=='number')return String(v.value)
+  const size=Math.abs(v.value);if(size&&(size>=1e15||size<1e-4))throw Error('Unsupported number formatting')
+  return String(Number(v.value.toPrecision(15)))
+ }
+ function number(v){
+  if(v.type==='Empty')return 0
+  if(typeof v.value==='boolean')return v.value?-1:0
+  if(typeof v.value==='number')return v.value
+  if(v.type==='String'&&v.value.trim()&&!Number.isNaN(Number(v.value.replaceAll(',',''))))throw Error('Unsupported arithmetic on a numeric string')
+  fault(13)
+ }
  const copy=s=>({...s,values:s.values?.slice(),fields:s.fields&&new Map([...s.fields].map(([k,f])=>[k,copy(f)]))})
  function invoke({p,code,slots},bound,depth){
   if(depth>64)throw Error('Stack limit')
@@ -276,8 +291,8 @@ export function simulate({modules,id,snapshot,pauseAt}){
    if(v.type==='Null')return v
    if(v.type==='Error')fault(13)
    if(Object.hasOwn(numeric,name)){if(typeof v.value!=='number')throw Error('Unsupported argument to '+name);return num(numeric[name](v.value))}
-   if(v.type!=='String'&&v.type!=='Empty'&&(name==='len'||!Number.isSafeInteger(v.value)))throw Error('Unsupported argument to '+name)
-   const s=String(v.value??''),[a,b]=rest.map(x=>{if(!Number.isInteger(x.value))throw Error('Unsupported argument to '+name);return x.value})
+   if(v.type!=='String'&&v.type!=='Empty'&&(name==='len'||!['number','boolean'].includes(typeof v.value)))throw Error('Unsupported argument to '+name)
+   const s=text(v),[a,b]=rest.map(x=>{if(!Number.isInteger(x.value))throw Error('Unsupported argument to '+name);return x.value})
    if(name==='len')return num(s.length)
    if(name==='mid'&&(a<1||b<0)||(name==='left'||name==='right')&&a<0)fault(5)
    const out=name==='cstr'?s:name==='ucase'?s.toUpperCase():name==='lcase'?s.toLowerCase():name==='trim'?s.replace(/^ +| +$/g,''):name==='left'?s.slice(0,a):name==='right'?s.slice(Math.max(0,s.length-a)):s.slice(a-1,b===undefined?undefined:a-1+b)
@@ -294,7 +309,7 @@ export function simulate({modules,id,snapshot,pauseAt}){
    if(e.op==='meta'){const at=frame.get(e.name).values[0];if(!at||e.offset)throw Error('Unsupported range property');const [,c,n]=/([A-Z]+)(\d+)/.exec(at.ref);return e.what==='address'?str('$'+c+'$'+n):num(e.what==='row'?+n:[...c].reduce((a,x)=>26*a+x.charCodeAt(0)-64,0))}
    if(e.op==='sheetname'){const name=e.sheet?frame.get(e.sheet).values[0]:book.active;if(name==null)throw Error('Unsupported unset worksheet');return str(name)}
    if(e.op==='sheetcount')return num(book.sheets.size)
-   if(e.op==='join'){const sep=read(e.sep);return account(str(frame.get(e.name).values.map(v=>{if(v.type!=='String'&&v.type!=='Empty'&&!Number.isSafeInteger(v.value))throw Error('Unsupported Join value');return String(v.value??'')}).join(String(sep.value??''))))}
+   if(e.op==='join'){const sep=read(e.sep);return account(str(frame.get(e.name).values.map(text).join(String(sep.value??''))))}
    if(e.op==='bound'){const s=frame.get(e.name);if(!s.values.length)fault(9);return num(e.upper?s.lo+s.values.length-1:s.lo)}
    if(e.op==='lastrow')return lastRow(e)
    if(e.op==='fn')return apply(e.name,e.args.map(read))
@@ -308,12 +323,13 @@ export function simulate({modules,id,snapshot,pauseAt}){
    const bool=v=>{if(v.type!=='Boolean')throw Error('Unsupported logical operand');return v.value}
    if(e.op==='not')return val('Boolean',!bool(read(e.value)))
    const a=read(e.left),b=read(e.right);if(e.op==='and'||e.op==='or'){const l=bool(a),r=bool(b);return val('Boolean',e.op==='and'?l&&r:l||r)}
-   if(a.type==='Null'||b.type==='Null')return val('Null',null)
+   if((a.type==='Null'||b.type==='Null')&&(e.op!=='&'||a.type===b.type))return val('Null',null)
    if(a.type==='Error'||b.type==='Error')fault(13)
    if(['=','<>','<','>','<=','>='].includes(e.op))return compare(e.op,a,b)
    if(e.op==='like')return val('Boolean',like(a,b))
-   const x=a.value,y=b.value;if(e.op==='&')return account(str(String(x??'')+String(y??'')))
-   if(typeof x!=='number'||typeof y!=='number')fault(13)
+   if(e.op==='&')return account(str(text(a)+text(b)))
+   if(e.op==='+'&&[a,b].some(v=>v.type==='String')&&[a,b].every(v=>v.type==='String'||v.type==='Empty'))return account(str(text(a)+text(b)))
+   const x=number(a),y=number(b)
    if(e.op==='/'&&!y)fault(11)
    const whole=e.op==='mod'||e.op==='\\'
    if(whole){if(!Number.isInteger(x)||!Number.isInteger(y))throw Error('Unsupported non-integer operand');if(!y)fault(11)}

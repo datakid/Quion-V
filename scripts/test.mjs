@@ -13,5 +13,10 @@ try{
  console.log(out)
  await page.goto(base+'/index.html')
  await page.waitForSelector('#code .codeLine')
+ await page.click('[data-page="Sandbox"]')
+ await page.click('#simulate')
+ const [download]=await Promise.all([page.waitForEvent('download'),page.click('#savetest:not([disabled])')])
+ await page.setInputFiles('#testfile',await download.path())
+ await page.waitForSelector('#result h2:has-text("Test Passed")')
  if(out.includes('FAIL ')||errors.length)throw Error(errors.join('\n')||'Tests failed')
 }finally{await browser.close();server.close()}

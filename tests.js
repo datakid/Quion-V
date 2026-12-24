@@ -1,3 +1,4 @@
+import {makeTest,readTest,observe,mismatches} from './engines/vba/bench.js'
 import {sample} from './apps/v/sample.js'
 import {snapshot} from './apps/v/snapshot.js'
 import {Runtime} from './packages/kit-runtime/index.js'
@@ -56,5 +57,7 @@ await test('continuations and colon statements',async()=>await printed('Sub Main
 await test('labels, single-line If and continued comments refuse',async()=>await refused('Here: Debug.Print 1')&&await refused('If True Then: Debug.Print 1\nEnd If')&&await refused("' note _\nDebug.Print 1"))
 await test('block fill, copy and clear',async()=>{const x=await run(await source('Sub Main()\nRange("A1:B2").Value = 7\nRange("C1:D2").Value = Range("A1:B2").Value\nRange("A1:B2").ClearContents\nDebug.Print Range("D2").Value\nEnd Sub'));return x.output[0].value===7&&x.diff.length===4})
 await test('unsafe block uses refuse',async()=>await refused('Debug.Print Range("A1:B2").Value')&&await refused('Range("A1:B2").Value = Range("C1:C2").Value')&&await refused('Range("A1").Value = Range("C1:C2").Value'))
+await test('saved test round trip and mismatch',async()=>{const book=s.book,first={result:await run(s.modules)},file=JSON.stringify(await makeTest(s.modules,'M','P',book,first)),t=readTest(file);return !mismatches(t.expected,observe(first)).length&&mismatches({...t.expected,err:5},observe(first)).length===1})
+await test('invalid test file refused',async()=>{try{readTest('{"format":"x"}')}catch{return true}})
 log('Finished')
 results.dataset.finished='true'

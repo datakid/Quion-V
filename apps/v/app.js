@@ -4,6 +4,7 @@ import {zipFiles} from '../../packages/kit-io/index.js'
 import {sample} from './sample.js'
 import {blank} from '../../engines/vba/workbook.js'
 import {snapshot} from './snapshot.js'
+import {hash,observe,makeTest,readTest,mismatches} from '../../engines/vba/bench.js'
 import {rename,lex} from '../../engines/vba/analyze.js'
 const $=id=>document.getElementById(id),esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
 const icon=n=>`<i data-lucide="${n}"></i>`,icons=()=>window.lucide?.createIcons(),btn=(id,ic,label='',title=label)=>`<button id="${id}" title="${title}" aria-label="${title}">${icon(ic)}${label}</button>`
@@ -82,12 +83,15 @@ function sandbox(){
  tools.innerHTML=`<div class="title">${icon('box')}Virtual workbook</div>`
  const book=project.book;view.innerHTML=`<div class="panel"><p>${project.path?'Workbook procedures are inspection-only.':project.sample?'Synthetic fixture.':'Standalone source · blank virtual workbook.'} Explicit simulation only. No host access or recalculation. Every run starts with a fresh copy.</p><div class="line2"><select id="entry" aria-label="Procedure">${a.procs.map(d=>`<option value="${d.id}" ${entry===d.id?'selected':''}>${esc(project.modules[d.mi].name+'.'+d.label)}</option>`).join('')}</select>${btn('check','list-checks','Preflight')}<button class="primary" id="simulate">${icon('play')}Simulate</button>${btn('step','step-forward','Step')}${btn('stop','square','Stop')}</div><div id="result" aria-live="polite"></div><h2>Snapshot${project.snapshotWarning?' unavailable':' · '+esc(book.active)+' (active)'}</h2><p>${esc(project.snapshotWarning||'Sparse addresses · absent coordinates are blank. First 100 stored cells per sheet.')}</p><pre>${project.snapshotWarning?'':esc([...book.sheets].map(([s,c])=>s+'\n'+[...c].slice(0,100).map(([k,v])=>k+' '+JSON.stringify(v)).join('\n')).join('\n'))}</pre></div>`
  enhance(view)
- let ticket=0
+ view.querySelector('.line2').insertAdjacentHTML('beforeend',btn('savetest','save','Save test')+btn('loadtest','flask-conical','Run test')+'<input type="file" id="testfile" accept=".json" hidden>')
+ let ticket=0,last=null
  const cell=v=>`<span class="typed">${esc(v.type)}</span> ${esc(v.value??'')}${v.formula!=null?' · ='+esc(v.formula):''}`
  const table=rows=>`<div class="scroll"><table><thead><tr><th>Cell</th><th>Before</th><th>After</th><th>Line</th></tr></thead><tbody>${rows.slice(0,150).map(x=>`<tr><td>${esc(x.name+'!'+x.ref)}</td><td>${cell(x.before)}</td><td>${cell(x.after)}</td><td><button data-go="${x.span.mi}:${x.span.line-1}">L${x.span.line}</button></td></tr>`).join('')}</tbody></table></div>${rows.length>150?'<p>First 150 shown. Full list in run data.</p>':''}`
  function busy(value){
   $('check').disabled=$('simulate').disabled=$('step').disabled=value||!!project.path||entry==null
   $('stop').disabled=!value&&!paused
+  $('loadtest').disabled=value||!!project.path
+  $('savetest').disabled=value||!last
  }
  $('check').onclick=async()=>{
   const active=++ticket,target=$('result');paused=null;busy(true);target.textContent='Checking procedure…'
@@ -97,14 +101,28 @@ function sandbox(){
    target.innerHTML=`<h2>Preflight · ${report.refusal?'Refused':'Accepted'}</h2><p>${esc(report.entry)} · No statements executed.</p><p>${esc(report.refusal||'Accepted by the subset compiler. Runtime values and limits still apply.')}</p><h3>Member candidates · ${report.members.length}</h3><p>Selected procedure only. Signature hints are not binding guarantees.</p>`+report.members.slice(0,150).map(x=>link(x,x.label+' · '+x.signature+' · '+x.source)).join('')+(report.members.length>150?'<p>First 150 shown.</p>':'');icons()
   }catch(e){if(active===ticket)target.textContent=e.message}finally{if(active===ticket&&target.isConnected)busy(false)}
  }
- $('entry').onchange=()=>{ticket++;rt.cancel();entry=+$('entry').value;paused=null;busy(false);$('result').replaceChildren()}
+ $('entry').onchange=()=>{ticket++;rt.cancel();entry=+$('entry').value;paused=last=null;busy(false);$('result').replaceChildren()}
  busy(false)
  $('stop').onclick=()=>{ticket++;rt.cancel();paused=null;busy(false);$('result').textContent='Cancelled · zero committed changes'}
  async function run(step){const active=++ticket,target=$('result');busy(true);target.textContent='Checking supported nodes…'
-  try{const result=await request('simulate',{modules:project.modules,id:entry,snapshot:book,pauseAt:step?(paused?.steps??-1)+1:null});if(active!==ticket||!target.isConnected)return;paused=result.status==='Paused'?result:null
+  try{const result=await request('simulate',{modules:project.modules,id:entry,snapshot:book,pauseAt:step?(paused?.steps??-1)+1:null});if(active!==ticket||!target.isConnected)return;paused=result.status==='Paused'?result:null;last=paused?null:{result}
    const summary=paused?'Paused before line '+result.span.line:`Complete · ${result.diff.length} net changes · ${result.history.length} writes`
    target.innerHTML=`<h2>${summary}</h2>${paused?link({...result.span,line:result.span.line-1},result.frame+' · Open source')+'<h3>Locals</h3><pre>'+esc(JSON.stringify(result.locals,null,2))+'</pre>':(result.diff.length?table(result.diff):'<p>No net cell changes.</p>')+(result.history.length?`<details><summary>Write journal · ${result.history.length}</summary>${table(result.history)}</details>`:'')}${result.output.length?'<h3>Debug output</h3>'+result.output.slice(0,100).map(x=>`<p>${cell(x)}</p>`).join(''):''}<details><summary>Run data · ${result.steps} steps</summary><pre>${esc(JSON.stringify(result,null,2))}</pre></details>`;icons()
-  }catch(e){if(active!==ticket||!target.isConnected)return;paused=null;target.textContent=(e.message||e)+' · zero committed changes'}finally{if(active===ticket&&target.isConnected)busy(false)}
+  }catch(e){if(active!==ticket||!target.isConnected)return;paused=null;last={error:String(e.message||e)};target.textContent=last.error+' · zero committed changes'}finally{if(active===ticket&&target.isConnected)busy(false)}
+ }
+ $('savetest').onclick=async()=>{const d=a.defs[entry],name=project.modules[d.mi].name,test=await makeTest(project.modules,name,d.label,book,last);save(new Blob([JSON.stringify(test,null,2)],{type:'application/json'}),name+'.'+d.label+'.test.json');notice('Test includes the input cell values')}
+ $('loadtest').onclick=()=>$('testfile').click()
+ $('testfile').onchange=async()=>{
+  const file=$('testfile').files[0],active=++ticket,target=$('result');$('testfile').value='';if(!file)return
+  paused=null;busy(true)
+  try{
+   const test=readTest(await file.text()),d=a.procs.find(x=>x.label===test.procedure&&project.modules[x.mi].name===test.module)
+   if(!d)throw Error('No procedure '+test.module+'.'+test.procedure+' in this project')
+   let outcome
+   try{outcome={result:await request('simulate',{modules:project.modules,id:d.id,snapshot:test.book})}}catch(e){outcome={error:String(e.message||e)}}
+   const failed=mismatches(test.expected,observe(outcome)),changed=test.source!==await hash(project.modules)
+   if(active===ticket&&target.isConnected)target.innerHTML=`<h2>Test ${failed.length?'Failed':'Passed'}</h2><p>${esc(test.module+'.'+test.procedure)}${changed?' · source changed since the test was saved':''}</p>`+failed.map(x=>`<pre>${esc(x)}</pre>`).join('')
+  }catch(e){if(active===ticket)target.textContent=e.message}finally{if(active===ticket&&target.isConnected)busy(false)}
  }
  $('simulate').onclick=()=>run(false);$('step').onclick=()=>run(true)
 }

@@ -26,3 +26,7 @@ This continues the standalone V project, not the old DAX/VBA prototype. Review t
 Serve `/tests.html` for local synthetic checks; see `tests.js`. This is not CI. Covers literal/copy decompression, generated metadata-minimal CFB/ZIP layouts, mixed endings and export, static findings and rename, worker simulation/step/limits/cancel/refusal, basic class/array/collection/error cases and sparse XML cache handling. No real protected project is a test fixture. Browser smoke checks only; no Office-generated corpus, Excel/VBA comparisons, native build or release sign-off. A clean fixture run does not establish correctness on arbitrary inputs.
 
 Next: obtain authorized unlocked standalone exports, editor captures, approved protection-status metadata contract, frozen Kit revision and owner-sanitized paired workbooks/goldens. Validate at least 20 diverse authorized examples before claiming V0. Expand grammar and binding before extending the interpreter. Compare typed values, refusal spans and write journals to reviewed native results. Track gates against [bundled VBA plan](docs/plan/VBA.md), MS-CFB, MS-OVBA and MS-VBAL. V0–V3 remain partial.
+
+## Test bench
+
+Run a procedure in Sandbox, choose Save test, then Run test with that file to compare debug output, changed cells and errors. Test files contain the input cell values.

@@ -70,5 +70,8 @@ await test('Const, MsgBox and numeric functions',async()=>await printed('Sub Mai
 await test('Const is read only',async()=>await refused('Const K = 1\nK = 2'))
 await test('For Each over a range and last row',async()=>await printed('Sub Main()\nDim c As Range\nDim s As Long\nRange("A1:A3").Value = 2\nFor Each c In Range("A1:A3")\nc.Value = c.Value * 3\ns = s + c.Value\nNext c\nDebug.Print s & "," & Cells(Rows.Count, 1).End(xlUp).Row\nEnd Sub')==='18,3')
 await test('CLng rounds to even and CStr',async()=>await printed('Sub Main()\nDebug.Print CStr(CLng(2.5)) & CStr(CLng(3.5))\nEnd Sub')==='24')
+await test('With blocks and Offset',async()=>await printed('Sub Main()\nWith Range("A1")\n.Value = 4\n.Offset(1, 0).Value = .Value + 1\nEnd With\nDebug.Print Cells(1, 1).Offset(1, 0).Value\nEnd Sub')==='5')
+await test('InStr and Replace',async()=>await printed('Sub Main()\nDebug.Print InStr("banana", "na") & InStr(4, "banana", "na") & Replace("a-b-c", "-", "+")\nEnd Sub')==='35a+b+c')
+await test('With on a variable target refuses',async()=>await refused('Dim i As Long\nWith Cells(i, 1)\nEnd With'))
 log('Finished')
 results.dataset.finished='true'

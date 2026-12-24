@@ -11,7 +11,7 @@ function cast(kind,v){
  if(v.value>=max||v.value< -max)fault(6)
  return val(defaults.get(kind).type,v.value)
 }
-const functions={len:[1,1],ucase:[1,1],lcase:[1,1],trim:[1,1],left:[2,2],right:[2,2],mid:[2,3],cstr:[1,1],clng:[1,1],abs:[1,1],int:[1,1],fix:[1,1]}
+const functions={len:[1,1],ucase:[1,1],lcase:[1,1],trim:[1,1],left:[2,2],right:[2,2],mid:[2,3],cstr:[1,1],clng:[1,1],instr:[2,3],replace:[3,3],abs:[1,1],int:[1,1],fix:[1,1]}
 const numeric={abs:Math.abs,int:Math.floor,fix:Math.trunc,clng:x=>{const n=x%1&&Math.abs(x%1)===.5?2*Math.round(x/2):Math.round(x);if(Math.abs(n)>2147483647)throw Error('Unsupported CLng range');return n}}
 function compile(modules,id,a=analyze(modules),graph=new Map){
  if(graph.has(id))return graph.get(id)
@@ -60,8 +60,11 @@ function compile(modules,id,a=analyze(modules),graph=new Map){
   joined=[];first=null
  }
  if(joined.length)bad(first)
+ const withs=[],host=['worksheets','range','cells']
  for(const r of statements){
-  const t=r.t;let multi=0
+  const t=r.t.flatMap((x,j)=>{const y=r.t[j-1];return x.k==='.'&&(!y||y.line!==x.line||y.col+y.text.length<x.col||y.k==='(')?[...(withs.at(-1)??bad(r,x)).map(z=>({...z,col:x.col,line:x.line})),x]:[x]});let multi=0
+  if(t[0].k==='with'){const prefix=t.slice(1);if(!host.includes(prefix[0]?.k)||prefix.some(z=>z.type==='id'&&!host.includes(z.k)))bad(r,t[0]);withs.push(prefix);continue}
+  if(t[0].k==='end'&&t[1]?.k==='with'&&t.length===2){if(!withs.pop())bad(r,t[0]);continue}
   let i=0;const peek=()=>t[i]?.k,take=k=>peek()===k?(i++,true):false,need=k=>{if(!take(k))bad(r,t[i])},next=()=>t[i++]||bad(r),literal=()=>{const x=next();if(x.type!=='string')bad(r,x);return x.text.slice(1,-1).replaceAll('""','"')}
   const span={mi:p.mi,line:r.line+1,col:t[0].col+1,end:t.findLast(x=>x.line===r.line).col+t.findLast(x=>x.line===r.line).text.length},emit=(op,data={})=>code.push({op,span,...data})
   const proc=x=>{const d=x?.type==='id'&&a.defs[x.def];return d&&['sub','function'].includes(d.kind)?d:null}
@@ -72,8 +75,9 @@ function compile(modules,id,a=analyze(modules),graph=new Map){
    if(args.length!==u.params.length)bad(r,t[0])
    return {op:'call',u,args}
   }
+  const shift=()=>{if(peek()!=='.'||t[i+1]?.k!=='offset')return null;i+=2;need('(');const down=expr();need(',');const across=expr();need(')');return [down,across]}
   const isMember=()=>slots.get(peek())?.kind==='range'
-  function member(){const name=next().k;need('.');need('value');return {op:'member',name}}
+  function member(){const name=next().k,offset=shift();need('.');need('value');return {op:'member',name,offset}}
   function location(){
    const x=next(),slot=slots.get(x.k);if(!slot||slot.id!==x.def)bad(r,x)
    let index;if(slot.array){need('(');index=expr();need(')')}
@@ -85,7 +89,7 @@ function compile(modules,id,a=analyze(modules),graph=new Map){
    let refs,shape;if(take('range')){need('(');const arg=t[i];try{const [from,to=from,extra]=literal().split(':').map(normalize);if(extra)bad(r,arg);const at=a=>{const [,c,n]=/([A-Z]+)(\d+)/.exec(a);return [+n,[...c].reduce((v,x)=>26*v+x.charCodeAt(0)-64,0)]},[y1,x1]=at(from),[y2,x2]=at(to),h=Math.abs(y2-y1)+1,w=Math.abs(x2-x1)+1;if(h*w>10000)bad(r,arg);ref=from;if(h*w>1){shape=h+'x'+w;refs=Array.from({length:h*w},(_,k)=>address(Math.min(y1,y2)+Math.floor(k/w),Math.min(x1,x2)+k%w))}}catch{bad(r,arg)}}else{need('cells');need('(');row=expr();need(',');col=expr()}
    need(')');if(bare){if(!ref)bad(r,t[0]);return {sheet,refs:refs??[ref]}}
    if(!ref&&peek()==='.'&&t[i+1]?.k==='end'){if(row.value!==1048576)bad(r,t[i]);i+=2;need('(');need('xlup');need(')');need('.');need('row');return {op:'lastrow',sheet,col}}
-   need('.');const clear=!!refs||!!ref?take('clearcontents'):false;if(!clear)need('value');if(refs)multi++;return {op:'cell',sheet,row,col,ref,refs,shape,clear}
+   const offset=shift();if(offset&&refs)bad(r,t[0]);need('.');const clear=!!refs||!!ref?take('clearcontents'):false;if(!clear)need('value');if(refs)multi++;return {op:'cell',sheet,row,col,ref,refs,shape,clear,offset}
   }
   const isCell=()=>['worksheets','range','cells'].includes(peek())
   function atom(){const x=t[i];if(!x)bad(r)
@@ -142,7 +146,7 @@ function compile(modules,id,a=analyze(modules),graph=new Map){
   if(stack.at(-1)?.loop==='select'&&!stack.at(-1).seen&&t[0].k!=='select')bad(r,t[0])
   if(multi&&!['assign','clear'].includes(code.at(-1)?.op))bad(r,t[0])
  }
- if(stack.length)bad(rows[p.end]);return unit
+ if(stack.length||withs.length)bad(rows[p.end]);return unit
 }
 export function preflight({modules,id}){
  const a=analyze(modules),p=a.procs.find(d=>d.id===id)
@@ -173,12 +177,24 @@ export function simulate({modules,id,snapshot,pauseAt}){
   let pc=0,resume=false
   function at(e){const slot=frame.get(e.name),s=e.field?slot.fields.get(e.field):slot,index=e.index?read(e.index).value:0;if(!Number.isInteger(index))fault(13);const j=e.index?index-s.lo:s.base??0;if(!Number.isInteger(j)||j<0||j>=s.values.length)fault(9);return [s,j]}
   function local(e,v){const [s,j]=at(e);if(v)s.values[j]=cast(s.kind,v);return s.values[j]}
-  function cell(e,v){return book.cell(e.sheet,e.ref??address(read(e.row).value,read(e.col).value),v,current)}
+  function cell(e,v){
+   let ref=e.ref??address(read(e.row).value,read(e.col).value)
+   if(e.offset){const [,c,n]=/([A-Z]+)(\d+)/.exec(ref),[down,across]=e.offset.map(x=>read(x).value);ref=address(+n+down,[...c].reduce((a,x)=>26*a+x.charCodeAt(0)-64,0)+across)}
+   return book.cell(e.sheet,ref,v,current)
+  }
   function call({u,args}){
    const passed=args.map(a=>{if(a.ref){const [s,base]=at(a.e);return [a.name,{kind:a.kind,values:s.values,base,lo:0}]}return [a.name,{kind:a.kind,values:[cast(a.kind,account(read(a.e)))],lo:0}]}),here=current
    const result=invoke(u,passed,depth+1);current=here;return result
   }
   function apply(name,[v,...rest]){
+   if(name==='instr'||name==='replace'){
+    const all=[v,...rest],start=name==='instr'&&all.length===3?all.shift().value:1
+    const [s,find,to]=all.map(x=>{if(x.type!=='String'&&x.type!=='Empty')throw Error('Unsupported argument to '+name);return String(x.value??'')})
+    if(!Number.isInteger(start))throw Error('Unsupported argument to '+name)
+    if(start<1)fault(5)
+    if(name==='replace')return account(str(find?s.split(find).join(to):s))
+    return num(start>s.length?0:s.indexOf(find,start-1)+1)
+   }
    if(v.type==='Null')return v
    if(v.type==='Error')fault(13)
    if(Object.hasOwn(numeric,name)){if(typeof v.value!=='number')throw Error('Unsupported argument to '+name);return num(numeric[name](v.value))}
@@ -191,7 +207,7 @@ export function simulate({modules,id,snapshot,pauseAt}){
    return account(str(out))
   }
   const set=(f,k)=>frame.get(f.dest.name).values[0]={sheet:f.sheet,ref:f.refs[k]}
-  function member(e,v){const at=frame.get(e.name).values[0];if(!at)throw Error('Unsupported unset range');return cell(at,v)}
+  function member(e,v){const at=frame.get(e.name).values[0];if(!at)throw Error('Unsupported unset range');return cell({...at,offset:e.offset},v)}
   function lastRow(e){const name=e.sheet??book.active,cells=book.sheets.get(name);if(!cells)throw Error('Unknown sheet '+name);const column=address(1,read(e.col).value).slice(0,-1);let last=1;for(const [ref,v] of cells){const [,c,n]=/([A-Z]+)(\d+)/.exec(ref);if(c===column&&(v.type!=='Empty'||v.formula!=null))last=Math.max(last,+n)}return num(last)}
   function read(e){
    if(e.op==='member')return member(e)

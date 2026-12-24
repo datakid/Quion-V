@@ -54,7 +54,7 @@ await test('runaway recursion stops',async()=>{try{await printed('Sub Main()\nMa
 await test('logical operators and precedence',async()=>await printed('Sub Main()\nDebug.Print Not 1 = 2 And 3 > 2\nDebug.Print True Or False And False\nEnd Sub')==='true,true')
 const refused=async body=>!!(await check(await source('Sub Main()\n'+body+'\nEnd Sub'))).refusal
 await test('continuations and colon statements',async()=>await printed('Sub Main()\nDim n As Long: n = 1 + _\n  2 + _\n  3: Debug.Print n\nEnd Sub')==='6')
-await test('labels, single-line If and continued comments refuse',async()=>await refused('Here: Debug.Print 1')&&await refused('If True Then: Debug.Print 1\nEnd If')&&await refused("' note _\nDebug.Print 1"))
+await test('labels, single-line If and continued comments refuse',async()=>await refused('GoTo Nowhere')&&await refused('If True Then: Debug.Print 1\nEnd If')&&await refused("' note _\nDebug.Print 1"))
 await test('block fill, copy and clear',async()=>{const x=await run(await source('Sub Main()\nRange("A1:B2").Value = 7\nRange("C1:D2").Value = Range("A1:B2").Value\nRange("A1:B2").ClearContents\nDebug.Print Range("D2").Value\nEnd Sub'));return x.output[0].value===7&&x.diff.length===4})
 await test('unsafe block uses refuse',async()=>await refused('Debug.Print Range("A1:B2").Value')&&await refused('Range("A1:B2").Value = Range("C1:C2").Value')&&await refused('Range("A1").Value = Range("C1:C2").Value'))
 await test('saved test round trip and mismatch',async()=>{const book=s.book,first={result:await run(s.modules)},file=JSON.stringify(await makeTest(s.modules,'M','P',book,first)),t=readTest(file);return !mismatches(t.expected,observe(first)).length&&mismatches({...t.expected,err:5},observe(first)).length===1})
@@ -77,5 +77,8 @@ await test('module Const, constants and implicit Value',async()=>(await run(awai
 await test('WorksheetFunction and helpers',async()=>await printed('Sub Main()\nRange("A1:A3") = 2\nDebug.Print WorksheetFunction.Sum(Range("A1:A3")) & Application.WorksheetFunction.CountA(Range("A1:A4")) & IIf(IsEmpty(Range("B1")), "e", "f") & Round(2.5) & Sqr(9)\nEnd Sub')==='63e23')
 await test('dynamic Range addresses',async()=>await printed('Sub Main()\nDim i As Long\nDim c As Range\nDim s As Long\nFor i = 1 To 3\nRange("A" & i).Value = i\nNext\ni = 3\nFor Each c In Range("A1:A" & i)\ns = s + c.Value\nNext\nRange("B1:B" & i) = 2\nDebug.Print s & WorksheetFunction.Sum(Range("B1:B" & i))\nRange("A1:B" & i).ClearContents\nDebug.Print IsEmpty(Range("B" & i))\nEnd Sub')==='66,true')
 await test('Optional parameters',async()=>await printed('Sub Main()\nDebug.Print F(1) & F(1, 5)\nEnd Sub\nFunction F(ByVal a As Long, Optional ByVal b As Long = 2) As Long\nF = a + b\nEnd Function')==='36')
+await test('ReDim Preserve and bounds',async()=>await printed('Sub Main()\nDim a() As Long\nReDim a(1)\na(1) = 7\nReDim Preserve a(3)\nDebug.Print a(1) & UBound(a) & LBound(a)\nEnd Sub')==='730')
+await test('Range from corners',async()=>await printed('Sub Main()\nRange(Cells(1, 1), Cells(3, 1)).Value = 2\nDebug.Print WorksheetFunction.Sum(Range(Cells(1, 1), Cells(3, 1)))\nEnd Sub')==='6')
+await test('error handler labels and Resume',async()=>await printed('Sub Main()\nOn Error GoTo Fail\nDebug.Print 1 / 0\nDebug.Print "after"\nExit Sub\nFail:\nDebug.Print Err.Number\nResume Next\nEnd Sub')==='11,after')
 log('Finished')
 results.dataset.finished='true'

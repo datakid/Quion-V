@@ -57,7 +57,7 @@ function compile(modules,id,a=analyze(modules),graph=new Map){
  }
  if(joined.length)bad(first)
  for(const r of statements){
-  const t=r.t
+  const t=r.t;let multi=0
   let i=0;const peek=()=>t[i]?.k,take=k=>peek()===k?(i++,true):false,need=k=>{if(!take(k))bad(r,t[i])},next=()=>t[i++]||bad(r),literal=()=>{const x=next();if(x.type!=='string')bad(r,x);return x.text.slice(1,-1).replaceAll('""','"')}
   const span={mi:p.mi,line:r.line+1,col:t[0].col+1,end:t.findLast(x=>x.line===r.line).col+t.findLast(x=>x.line===r.line).text.length},emit=(op,data={})=>code.push({op,span,...data})
   const proc=x=>{const d=x?.type==='id'&&a.defs[x.def];return d&&['sub','function'].includes(d.kind)?d:null}
@@ -76,8 +76,8 @@ function compile(modules,id,a=analyze(modules),graph=new Map){
   }
   function cell(){let sheet,ref,row,col
    if(take('worksheets')){need('(');sheet=literal();need(')');need('.')}
-   if(take('range')){need('(');const arg=t[i];try{ref=normalize(literal())}catch{bad(r,arg)}}else{need('cells');need('(');row=expr();need(',');col=expr()}
-   need(')');need('.');need('value');return {op:'cell',sheet,row,col,ref}
+   let refs,shape;if(take('range')){need('(');const arg=t[i];try{const [from,to=from,extra]=literal().split(':').map(normalize);if(extra)bad(r,arg);const at=a=>{const [,c,n]=/([A-Z]+)(\d+)/.exec(a);return [+n,[...c].reduce((v,x)=>26*v+x.charCodeAt(0)-64,0)]},[y1,x1]=at(from),[y2,x2]=at(to),h=Math.abs(y2-y1)+1,w=Math.abs(x2-x1)+1;if(h*w>10000)bad(r,arg);ref=from;if(h*w>1){shape=h+'x'+w;refs=Array.from({length:h*w},(_,k)=>address(Math.min(y1,y2)+Math.floor(k/w),Math.min(x1,x2)+k%w))}}catch{bad(r,arg)}}else{need('cells');need('(');row=expr();need(',');col=expr()}
+   need(')');need('.');const clear=!!refs||!!ref?take('clearcontents'):false;if(!clear)need('value');if(refs)multi++;return {op:'cell',sheet,row,col,ref,refs,shape,clear}
   }
   const isCell=()=>['worksheets','range','cells'].includes(peek())
   function atom(){const x=t[i];if(!x)bad(r)
@@ -113,15 +113,18 @@ function compile(modules,id,a=analyze(modules),graph=new Map){
   else if(peek()==='elseif'||peek()==='else'){const block=stack.at(-1),word=next().k;if(typeof block!=='object'||block.test==null)bad(r,t[0]);emit('jump');block.exits.push(code.length-1);code[block.test].else=code.length;if(word==='else')block.test=null;else{const value=expr();need('then');emit('if',{value});block.test=code.length-1}}
   else if(peek()==='end'&&t[1]?.k==='if'){i+=2;const block=stack.pop();if(typeof block!=='object')bad(r,t[0]);if(block.test!=null)code[block.test].else=code.length;for(const j of block.exits)code[j].to=code.length}
   else if(slots.get(peek())?.collection){const dest=location();need('.');need('add');emit('add',{dest,value:expr()})}
-  else{const dest=isCell()?cell():location();need('=');emit('assign',{dest,value:expr()})}
+  else{const dest=isCell()?cell():location()
+   if(dest.clear){if(multi!==(dest.refs?1:0))bad(r);emit('clear',{dest})}
+   else{need('=');const value=expr();if(multi!==(dest.refs?1:0)+(dest.refs&&value.refs?1:0)||value.clear||value.refs&&value.shape!==dest.shape)bad(r,t[0]);emit('assign',{dest,value})}}
   if(i!==t.length)bad(r,t[i])
+  if(multi&&!['assign','clear'].includes(code.at(-1)?.op))bad(r,t[0])
  }
  if(stack.length)bad(rows[p.end]);return unit
 }
 export function preflight({modules,id}){
  const a=analyze(modules),p=a.procs.find(d=>d.id===id)
  if(!p)throw Error('Select a procedure')
- const signatures=new Map([['worksheets','Literal sheet name'],['range','Single literal A1 address'],['cells','One-based row and column'],['value','Single cell, no recalculation'],['print','Debug output only'],['count','Collection size'],['add','Append one value'],['number','Current error number']])
+ const signatures=new Map([['worksheets','Literal sheet name'],['range','Literal A1 address or block, up to 10000 cells'],['clearcontents','Clears values and formulas'],['cells','One-based row and column'],['value','Cell or same-shape block, no recalculation'],['print','Debug output only'],['count','Collection size'],['add','Append one value'],['number','Current error number']])
  let refusal=null
  const units=new Map
  try{compile(modules,id,a,units)}catch(e){refusal=e.message}
@@ -157,7 +160,7 @@ export function simulate({modules,id,snapshot,pauseAt}){
    if(e.op==='call')return call(e)
    if(e.op==='err')return num(err)
    if(e.op==='local')return local(e)
-   if(e.op==='cell')return cell(e)
+   if(e.op==='cell'){if(e.clear||e.refs)throw Error('Unsupported multi-cell value');return cell(e)}
    if(e.op==='count')return num(frame.get(e.name).values.length)
    const bool=v=>{if(v.type!=='Boolean')throw Error('Unsupported logical operand');return v.value}
    if(e.op==='not')return val('Boolean',!bool(read(e.value)))
@@ -177,7 +180,8 @@ export function simulate({modules,id,snapshot,pauseAt}){
     if(c.op==='exit'){err=0;break}
     if(c.op==='call')call(c.value)
     if(c.op==='handler'){resume=c.resume;err=0}
-    if(c.op==='assign'){const v=account(read(c.value));(c.dest.op==='cell'?cell:local)(c.dest,v)}
+    if(c.op==='clear')for(const ref of c.dest.refs??[c.dest.ref])cell({...c.dest,ref},account({...empty}))
+    if(c.op==='assign'){const {dest,value}=c,refs=dest.refs;if(refs){const all=value.refs?value.refs.map(ref=>account(cell({...value,ref}))):null,one=all?null:account(read(value));refs.forEach((ref,k)=>cell({...dest,ref},all?all[k]:account({...one})))}else{const v=account(read(value));(dest.op==='cell'?cell:local)(dest,v)}}
     if(c.op==='if'&&!truth(read(c.value)))pc=c.else-1
     if(c.op==='jump')pc=c.to-1
     if(c.op==='add')frame.get(c.dest.name).values.push(account(read(c.value)))

@@ -37,7 +37,7 @@ function container(book){
 for(const book of ['workbook.xml','workbook.bin'])await test('synthetic package '+book,async()=>{const p=await extract([container(book)]);return p.modules[0].visible[0]==='Option Explicit'&&p.refs[0]==='Example'})
 const check=modules=>runtime.request('fixtures',1,{modules,id:0},{engine:'vba',operation:'preflight'})
 await test('sample preflight without simulation',async()=>{const r=await check(s.modules);return !r.refusal&&r.members.filter(x=>x.label==='Value').length===3&&!r.history})
-await test('preflight reports unsupported member',async()=>{const r=await check(await fixture('Range("A1").ClearContents'));return r.refusal.includes('ClearContents')&&r.members.some(x=>x.label==='ClearContents')})
+await test('preflight reports unsupported member',async()=>{const r=await check(await fixture('Range("A1").Clear'));return r.refusal.includes('Clear')&&r.members.some(x=>x.label==='Clear')})
 await test('repeated writes collapse to no change',async()=>{const r=await run(await fixture('Range("A1").Value = 1\nRange("A1").Value = Empty'));return !r.diff.length&&r.history.length===2&&r.history[1].before.value===1})
 const branch=async n=>(await run(await fixture('Dim n As Long\nn = '+n+'\nIf n > 10 Then\nDebug.Print "high"\nElseIf n = 5 Then\nDebug.Print "five"\nElse\nDebug.Print "low"\nEnd If\nDebug.Print n'))).output.map(x=>x.value).join()
 await test('block If branches',async()=>await branch(11)==='high,11'&&await branch(5)==='five,5'&&await branch(1)==='low,1')
@@ -54,5 +54,7 @@ await test('logical operators and precedence',async()=>await printed('Sub Main()
 const refused=async body=>!!(await check(await source('Sub Main()\n'+body+'\nEnd Sub'))).refusal
 await test('continuations and colon statements',async()=>await printed('Sub Main()\nDim n As Long: n = 1 + _\n  2 + _\n  3: Debug.Print n\nEnd Sub')==='6')
 await test('labels, single-line If and continued comments refuse',async()=>await refused('Here: Debug.Print 1')&&await refused('If True Then: Debug.Print 1\nEnd If')&&await refused("' note _\nDebug.Print 1"))
+await test('block fill, copy and clear',async()=>{const x=await run(await source('Sub Main()\nRange("A1:B2").Value = 7\nRange("C1:D2").Value = Range("A1:B2").Value\nRange("A1:B2").ClearContents\nDebug.Print Range("D2").Value\nEnd Sub'));return x.output[0].value===7&&x.diff.length===4})
+await test('unsafe block uses refuse',async()=>await refused('Debug.Print Range("A1:B2").Value')&&await refused('Range("A1:B2").Value = Range("C1:C2").Value')&&await refused('Range("A1").Value = Range("C1:C2").Value'))
 log('Finished')
 results.dataset.finished='true'

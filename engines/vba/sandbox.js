@@ -97,7 +97,9 @@ function compile(modules,id,a=analyze(modules),graph=new Map){
   function expr(min=1){let left=atom();while(true){const prec=['*','/'].includes(peek())?7:['+','-'].includes(peek())?6:peek()==='&'?5:['=','<>','<','>','<=','>='].includes(peek())?4:peek()==='and'?2:peek()==='or'?1:0;if(prec<min)return left;left={op:next().k,left,right:expr(prec+1)}}}
   if(take('call')){const d=proc(next());if(!d)bad(r,t[1]);emit('call',{value:call(d)})}
   else if(proc(t[0])&&t[1]?.k!=='='){const d=proc(next());emit('call',{value:call(d,true)})}
-  else if(take('exit')){need(p.kind);emit('exit')}
+  else if(take('exit')){const word=peek();if(word==='for'||word==='do'){i++;const loop=stack.findLast(x=>word==='for'?typeof x==='number':x.loop==='do');if(loop==null)bad(r,t[0]);emit('jump');(word==='for'?code[loop].exits??=[]:loop.exits).push(code.length-1)}else{need(p.kind);emit('exit')}}
+  else if(peek()==='do'||peek()==='while'){const word=next().k,block={loop:word,start:code.length,test:null,exits:[]};const mode=word==='while'?'while':take('while')?'while':take('until')?'until':null;if(mode){emit('if',{value:expr(),until:mode==='until'});block.test=code.length-1}stack.push(block)}
+  else if(peek()==='loop'||peek()==='wend'){const word=next().k,block=stack.pop();if(block?.loop!==(word==='wend'?'while':'do'))bad(r,t[0]);const mode=word==='loop'?take('while')?'while':take('until')?'until':null:null;if(mode){if(block.test!=null)bad(r,t[0]);emit('if',{value:expr(),until:mode==='while',else:block.start})}else emit('jump',{to:block.start});if(block.test!=null)code[block.test].else=code.length;for(const j of block.exits)code[j].to=code.length}
   else if(take('dim')){
    const x=next();if(x.type!=='id'||slots.has(x.k)||x.def==null||['range','cells','worksheets','err','debug','cverr'].includes(x.k))bad(r,x)
    let array=false,lo=0,hi=0,kind='variant',collection=false,fields
@@ -108,10 +110,10 @@ function compile(modules,id,a=analyze(modules),graph=new Map){
   }else if(take('debug')){need('.');need('print');emit('print',{value:expr()})}
   else if(take('on')){need('error');const resume=take('resume');if(resume)need('next');else{need('goto');need('0')}emit('handler',{resume})}
   else if(take('for')){const dest=location();if(dest.index||!['integer','long'].includes(slots.get(dest.name).kind))bad(r);need('=');const start=expr();need('to');const limit=expr();stack.push(code.length);emit('for',{dest,start,limit})}
-  else if(take('next')){const begin=stack.pop();if(typeof begin!=='number')bad(r);if(peek())need(code[begin].dest.name);code[begin].end=code.length;emit('next',{begin})}
+  else if(take('next')){const begin=stack.pop();if(typeof begin!=='number')bad(r);if(peek())need(code[begin].dest.name);code[begin].end=code.length;emit('next',{begin});for(const j of code[begin].exits??[])code[j].to=code.length}
   else if(take('if')){const value=expr();need('then');emit('if',{value});stack.push({test:code.length-1,exits:[]})}
-  else if(peek()==='elseif'||peek()==='else'){const block=stack.at(-1),word=next().k;if(typeof block!=='object'||block.test==null)bad(r,t[0]);emit('jump');block.exits.push(code.length-1);code[block.test].else=code.length;if(word==='else')block.test=null;else{const value=expr();need('then');emit('if',{value});block.test=code.length-1}}
-  else if(peek()==='end'&&t[1]?.k==='if'){i+=2;const block=stack.pop();if(typeof block!=='object')bad(r,t[0]);if(block.test!=null)code[block.test].else=code.length;for(const j of block.exits)code[j].to=code.length}
+  else if(peek()==='elseif'||peek()==='else'){const block=stack.at(-1),word=next().k;if(typeof block!=='object'||block.loop||block.test==null)bad(r,t[0]);emit('jump');block.exits.push(code.length-1);code[block.test].else=code.length;if(word==='else')block.test=null;else{const value=expr();need('then');emit('if',{value});block.test=code.length-1}}
+  else if(peek()==='end'&&t[1]?.k==='if'){i+=2;const block=stack.pop();if(typeof block!=='object'||block.loop)bad(r,t[0]);if(block.test!=null)code[block.test].else=code.length;for(const j of block.exits)code[j].to=code.length}
   else if(slots.get(peek())?.collection){const dest=location();need('.');need('add');emit('add',{dest,value:expr()})}
   else{const dest=isCell()?cell():location()
    if(dest.clear){if(multi!==(dest.refs?1:0))bad(r);emit('clear',{dest})}
@@ -182,7 +184,7 @@ export function simulate({modules,id,snapshot,pauseAt}){
     if(c.op==='handler'){resume=c.resume;err=0}
     if(c.op==='clear')for(const ref of c.dest.refs??[c.dest.ref])cell({...c.dest,ref},account({...empty}))
     if(c.op==='assign'){const {dest,value}=c,refs=dest.refs;if(refs){const all=value.refs?value.refs.map(ref=>account(cell({...value,ref}))):null,one=all?null:account(read(value));refs.forEach((ref,k)=>cell({...dest,ref},all?all[k]:account({...one})))}else{const v=account(read(value));(dest.op==='cell'?cell:local)(dest,v)}}
-    if(c.op==='if'&&!truth(read(c.value)))pc=c.else-1
+    if(c.op==='if'&&truth(read(c.value))===!!c.until)pc=c.else-1
     if(c.op==='jump')pc=c.to-1
     if(c.op==='add')frame.get(c.dest.name).values.push(account(read(c.value)))
     if(c.op==='print')output.push(account(read(c.value)))

@@ -59,5 +59,7 @@ await test('block fill, copy and clear',async()=>{const x=await run(await source
 await test('unsafe block uses refuse',async()=>await refused('Debug.Print Range("A1:B2").Value')&&await refused('Range("A1:B2").Value = Range("C1:C2").Value')&&await refused('Range("A1").Value = Range("C1:C2").Value'))
 await test('saved test round trip and mismatch',async()=>{const book=s.book,first={result:await run(s.modules)},file=JSON.stringify(await makeTest(s.modules,'M','P',book,first)),t=readTest(file);return !mismatches(t.expected,observe(first)).length&&mismatches({...t.expected,err:5},observe(first)).length===1})
 await test('invalid test file refused',async()=>{try{readTest('{"format":"x"}')}catch{return true}})
+await test('Do, While and Exit loops',async()=>await printed('Sub Main()\nDim n As Long\nDo While n < 3\nn = n + 1\nLoop\nDo\nn = n + 1\nLoop Until n >= 5\nWhile n < 7\nn = n + 1\nWend\nDo\nn = n + 1\nIf n = 10 Then\nExit Do\nEnd If\nLoop\nFor n = n To 20\nExit For\nNext\nDebug.Print n\nEnd Sub')==='10')
+await test('endless loop stops and mismatched loop refuses',async()=>{let stopped=false;try{await printed('Sub Main()\nDo\nLoop\nEnd Sub')}catch(e){stopped=String(e).includes('Step budget')}return stopped&&await refused('Do\nWend')&&await refused('Exit For')})
 log('Finished')
 results.dataset.finished='true'

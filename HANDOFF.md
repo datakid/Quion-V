@@ -23,6 +23,10 @@ Never inspect locked or unverified projects. Ask for authorized unlocked standal
 - `engines/vba/{worker,sandbox}.js`: explicit `preflight` RPC uses the same compile path as simulation, without creating a virtual book or interpreting statements. It lists dotted names and selected workbook tokens in the chosen procedure, including after a refusal. Hints are name-based, not proof of receiver type. A refusal is for the procedure, not a verdict on each name. Simulation still compiles independently. `analyze.js` and `extract.js` had comment-only cleanup.
 - `apps/v/app.js`: typed before/after cells, repeated-write journal, no-change message, source links, paused locals, output and expandable full data. Stop is enabled while busy or paused. Switching entry cancels pending work. `tests.html`, `tests.js`: added three cases and a completion marker.
 
+## Branch feat/sandbox-if-and-ci
+
+Adds CI (`scripts/test.mjs`), block If, And/Or/Not, Sub and Function calls, loops, line continuations, colon statements, block range writes and the test bench. README lists current limits. The rows below predate this branch. Native Excel comparison is still outstanding.
+
 ## Remaining gates, in order
 
 | Stage | Next work and acceptance evidence |

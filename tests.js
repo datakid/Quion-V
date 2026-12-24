@@ -68,5 +68,7 @@ await test('single-line If with colon refuses',async()=>await refused('If True T
 await test('Mod, integer division, power and precedence',async()=>await printed('Sub Main()\nDebug.Print 17 \\ 5 & "," & 17 Mod 5 & "," & -2 ^ 2 & "," & 2 + 7 Mod 4 * 2\nEnd Sub')==='3,2,-4,9')
 await test('Const, MsgBox and numeric functions',async()=>await printed('Sub Main()\nConst K As Long = 4\nMsgBox Abs(-K) + Int(2.5) + Fix(2.5)\nEnd Sub')==='8')
 await test('Const is read only',async()=>await refused('Const K = 1\nK = 2'))
+await test('For Each over a range and last row',async()=>await printed('Sub Main()\nDim c As Range\nDim s As Long\nRange("A1:A3").Value = 2\nFor Each c In Range("A1:A3")\nc.Value = c.Value * 3\ns = s + c.Value\nNext c\nDebug.Print s & "," & Cells(Rows.Count, 1).End(xlUp).Row\nEnd Sub')==='18,3')
+await test('CLng rounds to even and CStr',async()=>await printed('Sub Main()\nDebug.Print CStr(CLng(2.5)) & CStr(CLng(3.5))\nEnd Sub')==='24')
 log('Finished')
 results.dataset.finished='true'

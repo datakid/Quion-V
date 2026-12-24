@@ -11,8 +11,8 @@ function cast(kind,v){
  if(v.value>=max||v.value< -max)fault(6)
  return val(defaults.get(kind).type,v.value)
 }
-const functions={len:[1,1],ucase:[1,1],lcase:[1,1],trim:[1,1],left:[2,2],right:[2,2],mid:[2,3],abs:[1,1],int:[1,1],fix:[1,1]}
-const numeric={abs:Math.abs,int:Math.floor,fix:Math.trunc}
+const functions={len:[1,1],ucase:[1,1],lcase:[1,1],trim:[1,1],left:[2,2],right:[2,2],mid:[2,3],cstr:[1,1],clng:[1,1],abs:[1,1],int:[1,1],fix:[1,1]}
+const numeric={abs:Math.abs,int:Math.floor,fix:Math.trunc,clng:x=>{const n=x%1&&Math.abs(x%1)===.5?2*Math.round(x/2):Math.round(x);if(Math.abs(n)>2147483647)throw Error('Unsupported CLng range');return n}}
 function compile(modules,id,a=analyze(modules),graph=new Map){
  if(graph.has(id))return graph.get(id)
  const p=a.procs.find(d=>d.id===id)
@@ -72,16 +72,20 @@ function compile(modules,id,a=analyze(modules),graph=new Map){
    if(args.length!==u.params.length)bad(r,t[0])
    return {op:'call',u,args}
   }
+  const isMember=()=>slots.get(peek())?.kind==='range'
+  function member(){const name=next().k;need('.');need('value');return {op:'member',name}}
   function location(){
    const x=next(),slot=slots.get(x.k);if(!slot||slot.id!==x.def)bad(r,x)
    let index;if(slot.array){need('(');index=expr();need(')')}
    let field;if(slot.fields){need('.');const f=next();if(!slot.fields.has(f.k))bad(r,f);field=f.k}
    return {op:'local',name:x.k,index,field}
   }
-  function cell(){let sheet,ref,row,col
+  function cell(bare){let sheet,ref,row,col
    if(take('worksheets')){need('(');sheet=literal();need(')');need('.')}
    let refs,shape;if(take('range')){need('(');const arg=t[i];try{const [from,to=from,extra]=literal().split(':').map(normalize);if(extra)bad(r,arg);const at=a=>{const [,c,n]=/([A-Z]+)(\d+)/.exec(a);return [+n,[...c].reduce((v,x)=>26*v+x.charCodeAt(0)-64,0)]},[y1,x1]=at(from),[y2,x2]=at(to),h=Math.abs(y2-y1)+1,w=Math.abs(x2-x1)+1;if(h*w>10000)bad(r,arg);ref=from;if(h*w>1){shape=h+'x'+w;refs=Array.from({length:h*w},(_,k)=>address(Math.min(y1,y2)+Math.floor(k/w),Math.min(x1,x2)+k%w))}}catch{bad(r,arg)}}else{need('cells');need('(');row=expr();need(',');col=expr()}
-   need(')');need('.');const clear=!!refs||!!ref?take('clearcontents'):false;if(!clear)need('value');if(refs)multi++;return {op:'cell',sheet,row,col,ref,refs,shape,clear}
+   need(')');if(bare){if(!ref)bad(r,t[0]);return {sheet,refs:refs??[ref]}}
+   if(!ref&&peek()==='.'&&t[i+1]?.k==='end'){if(row.value!==1048576)bad(r,t[i]);i+=2;need('(');need('xlup');need(')');need('.');need('row');return {op:'lastrow',sheet,col}}
+   need('.');const clear=!!refs||!!ref?take('clearcontents'):false;if(!clear)need('value');if(refs)multi++;return {op:'cell',sheet,row,col,ref,refs,shape,clear}
   }
   const isCell=()=>['worksheets','range','cells'].includes(peek())
   function atom(){const x=t[i];if(!x)bad(r)
@@ -97,11 +101,15 @@ function compile(modules,id,a=analyze(modules),graph=new Map){
    if(take('cverr')){need('(');const n=next();if(!/^\d{1,5}$/.test(n.k))bad(r,n);need(')');return val('Error',+n.k)}
    if(take('err')){need('.');need('number');return {op:'err'}}
    if(isCell())return cell()
+   if(isMember())return member()
+   if(peek()==='rows'&&t[i+1]?.k==='.'&&t[i+2]?.k==='count'){i+=3;return num(1048576)}
    const d=proc(x);if(d?.kind==='function'&&!(d.id===p.id&&t[i+1]?.k!=='(')){i++;return call(d)}
    const e=location();if(slots.get(e.name).collection){need('.');need('count');e.op='count'}return e
   }
   function expr(min=1){let left=atom();while(true){const prec=({or:1,and:2,'=':4,'<>':4,'<':4,'>':4,'<=':4,'>=':4,'&':5,'+':6,'-':6,mod:7,'\\':8,'*':9,'/':9,'^':11})[peek()]??0;if(prec<min)return left;left={op:next().k,left,right:expr(prec+1)}}}
-  if(take('call')){const d=proc(next());if(!d)bad(r,t[1]);emit('call',{value:call(d)})}
+  if(peek()==='dim'&&t[2]?.k==='as'&&t[3]?.k==='range'&&t.length===4){if(slots.has(t[1].k))bad(r,t[1]);slots.set(t[1].k,{id:t[1].def,kind:'range',lo:0,values:[null]});i=4}
+  else if(peek()==='for'&&t[1]?.k==='each'){i+=2;const name=next().k;if(slots.get(name)?.kind!=='range')bad(r,t[2]);need('in');if(!isCell())bad(r,t[i]);const {sheet,refs}=cell(true);stack.push(code.length);emit('each',{dest:{op:'local',name},sheet,refs})}
+  else if(take('call')){const d=proc(next());if(!d)bad(r,t[1]);emit('call',{value:call(d)})}
   else if(proc(t[0])&&t[1]?.k!=='='){const d=proc(next());emit('call',{value:call(d,true)})}
   else if(take('exit')){const word=peek();if(word==='for'||word==='do'){i++;const loop=stack.findLast(x=>word==='for'?typeof x==='number':x.loop==='do');if(loop==null)bad(r,t[0]);emit('jump');(word==='for'?code[loop].exits??=[]:loop.exits).push(code.length-1)}else{need(p.kind);emit('exit')}}
   else if(peek()==='do'||peek()==='while'){const word=next().k,block={loop:word,start:code.length,test:null,exits:[]};const mode=word==='while'?'while':take('while')?'while':take('until')?'until':null;if(mode){emit('if',{value:expr(),until:mode==='until'});block.test=code.length-1}stack.push(block)}
@@ -115,7 +123,7 @@ function compile(modules,id,a=analyze(modules),graph=new Map){
    slots.set(x.k,{id:x.def,kind,array,lo,collection,fields,values:collection?[]:Array(hi-lo+1).fill(defaults.get(kind))});emit('dim')
   }else if(take('debug')){need('.');need('print');emit('print',{value:expr()})}
   else if(take('on')){need('error');const resume=take('resume');if(resume)need('next');else{need('goto');need('0')}emit('handler',{resume})}
-  else if(take('for')){const dest=location();if(dest.index||!['integer','long'].includes(slots.get(dest.name).kind))bad(r);need('=');const start=expr();if(slots.get(dest.name)?.const)bad(r,t[0]);need('to');const limit=expr(),step=take('step')?expr():num(1);stack.push(code.length);emit('for',{dest,start,limit,step})}
+  else if(take('for')){const dest=location();if(dest.index||!['integer','long'].includes(slots.get(dest.name).kind))bad(r);need('=');const start=expr();if(slots.get(dest.name)?.const||slots.get(dest.name)?.kind==='range')bad(r,t[0]);need('to');const limit=expr(),step=take('step')?expr():num(1);stack.push(code.length);emit('for',{dest,start,limit,step})}
   else if(take('next')){const begin=stack.pop();if(typeof begin!=='number')bad(r);if(peek())need(code[begin].dest.name);code[begin].end=code.length;emit('next',{begin});for(const j of code[begin].exits??[])code[j].to=code.length}
   else if(take('select')){need('case');const value=expr();emit('select',{value});stack.push({loop:'select',at:code.length-1,test:null,exits:[],seen:false})}
   else if(take('case')){const block=stack.at(-1);if(block?.loop!=='select'||block.other)bad(r,t[0]);if(block.seen){emit('jump');block.exits.push(code.length-1);code[block.test].else=code.length}block.seen=true
@@ -127,9 +135,9 @@ function compile(modules,id,a=analyze(modules),graph=new Map){
   else if(peek()==='elseif'||peek()==='else'){const block=stack.at(-1),word=next().k;if(typeof block!=='object'||block.loop||block.test==null)bad(r,t[0]);emit('jump');block.exits.push(code.length-1);code[block.test].else=code.length;if(word==='else')block.test=null;else{const value=expr();need('then');emit('if',{value});block.test=code.length-1}}
   else if(peek()==='end'&&t[1]?.k==='if'){i+=2;const block=stack.pop();if(typeof block!=='object'||block.loop)bad(r,t[0]);if(block.test!=null)code[block.test].else=code.length;for(const j of block.exits)code[j].to=code.length}
   else if(slots.get(peek())?.collection){const dest=location();need('.');need('add');emit('add',{dest,value:expr()})}
-  else{const dest=isCell()?cell():location()
+  else{const dest=isCell()?cell():isMember()?member():location()
    if(dest.clear){if(multi!==(dest.refs?1:0))bad(r);emit('clear',{dest})}
-   else{if(slots.get(dest.name)?.const)bad(r,t[0]);need('=');const value=expr();if(multi!==(dest.refs?1:0)+(dest.refs&&value.refs?1:0)||value.clear||value.refs&&value.shape!==dest.shape)bad(r,t[0]);emit('assign',{dest,value})}}
+   else{if(slots.get(dest.name)?.const||dest.op==='lastrow')bad(r,t[0]);need('=');const value=expr();if(multi!==(dest.refs?1:0)+(dest.refs&&value.refs?1:0)||value.clear||value.refs&&value.shape!==dest.shape)bad(r,t[0]);emit('assign',{dest,value})}}
   if(i!==t.length)bad(r,t[i])
   if(stack.at(-1)?.loop==='select'&&!stack.at(-1).seen&&t[0].k!=='select')bad(r,t[0])
   if(multi&&!['assign','clear'].includes(code.at(-1)?.op))bad(r,t[0])
@@ -178,11 +186,16 @@ export function simulate({modules,id,snapshot,pauseAt}){
    const s=String(v.value??''),[a,b]=rest.map(x=>{if(!Number.isInteger(x.value))throw Error('Unsupported argument to '+name);return x.value})
    if(name==='len')return num(s.length)
    if(name==='mid'&&(a<1||b<0)||(name==='left'||name==='right')&&a<0)fault(5)
-   const out=name==='ucase'?s.toUpperCase():name==='lcase'?s.toLowerCase():name==='trim'?s.replace(/^ +| +$/g,''):name==='left'?s.slice(0,a):name==='right'?s.slice(Math.max(0,s.length-a)):s.slice(a-1,b===undefined?undefined:a-1+b)
+   const out=name==='cstr'?s:name==='ucase'?s.toUpperCase():name==='lcase'?s.toLowerCase():name==='trim'?s.replace(/^ +| +$/g,''):name==='left'?s.slice(0,a):name==='right'?s.slice(Math.max(0,s.length-a)):s.slice(a-1,b===undefined?undefined:a-1+b)
    if((name==='ucase'||name==='lcase')&&out.length!==s.length)throw Error('Unsupported case conversion')
    return account(str(out))
   }
+  const set=(f,k)=>frame.get(f.dest.name).values[0]={sheet:f.sheet,ref:f.refs[k]}
+  function member(e,v){const at=frame.get(e.name).values[0];if(!at)throw Error('Unsupported unset range');return cell(at,v)}
+  function lastRow(e){const name=e.sheet??book.active,cells=book.sheets.get(name);if(!cells)throw Error('Unknown sheet '+name);const column=address(1,read(e.col).value).slice(0,-1);let last=1;for(const [ref,v] of cells){const [,c,n]=/([A-Z]+)(\d+)/.exec(ref);if(c===column&&(v.type!=='Empty'||v.formula!=null))last=Math.max(last,+n)}return num(last)}
   function read(e){
+   if(e.op==='member')return member(e)
+   if(e.op==='lastrow')return lastRow(e)
    if(e.op==='fn')return apply(e.name,e.args.map(read))
    if(e.op==='selected')return limits[e.at]
    if(e.type)return e
@@ -213,14 +226,16 @@ export function simulate({modules,id,snapshot,pauseAt}){
     if(c.op==='call')call(c.value)
     if(c.op==='handler'){resume=c.resume;err=0}
     if(c.op==='clear')for(const ref of c.dest.refs??[c.dest.ref])cell({...c.dest,ref},account({...empty}))
-    if(c.op==='assign'){const {dest,value}=c,refs=dest.refs;if(refs){const all=value.refs?value.refs.map(ref=>account(cell({...value,ref}))):null,one=all?null:account(read(value));refs.forEach((ref,k)=>cell({...dest,ref},all?all[k]:account({...one})))}else{const v=account(read(value));(dest.op==='cell'?cell:local)(dest,v)}}
+    if(c.op==='assign'){const {dest,value}=c,refs=dest.refs;if(refs){const all=value.refs?value.refs.map(ref=>account(cell({...value,ref}))):null,one=all?null:account(read(value));refs.forEach((ref,k)=>cell({...dest,ref},all?all[k]:account({...one})))}else{const v=account(read(value));({cell,member}[dest.op]??local)(dest,v)}}
     if(c.op==='if'&&truth(read(c.value))===!!c.until)pc=c.else-1
     if(c.op==='jump')pc=c.to-1
     if(c.op==='add')frame.get(c.dest.name).values.push(account(read(c.value)))
     if(c.op==='print')output.push(account(read(c.value)))
     if(c.op==='for'){const start=read(c.start),max=read(c.limit).value;if(!Number.isInteger(max))throw Error('Unsupported For limit');const step=read(c.step).value;if(!Number.isInteger(step))throw Error('Unsupported For step');limits[pc]={max,step};const v=local(c.dest,start).value;if(step<0?v<max:v>max)pc=c.end}
     if(c.op==='select')limits[pc]=account(read(c.value))
-    if(c.op==='next'){const f=code[c.begin];const {max,step}=limits[c.begin],v=local(f.dest,num(local(f.dest).value+step)).value;if(step<0?v>=max:v<=max)pc=c.begin}
+    if(c.op==='each'){limits[pc]={k:0};set(c,0)}
+    if(c.op==='next'&&code[c.begin].op==='each'){const f=code[c.begin],k=++limits[c.begin].k;if(k<f.refs.length){set(f,k);pc=c.begin}}
+    else if(c.op==='next'){const f=code[c.begin];const {max,step}=limits[c.begin],v=local(f.dest,num(local(f.dest).value+step)).value;if(step<0?v>=max:v<=max)pc=c.begin}
    }catch(e){
     if(e.pause)throw e
     const control=['for','next','if','select'].includes(c.op)

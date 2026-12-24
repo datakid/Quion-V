@@ -11,7 +11,8 @@ function cast(kind,v){
  if(v.value>=max||v.value< -max)fault(6)
  return val(defaults.get(kind).type,v.value)
 }
-const functions={len:[1,1],ucase:[1,1],lcase:[1,1],trim:[1,1],left:[2,2],right:[2,2],mid:[2,3]}
+const functions={len:[1,1],ucase:[1,1],lcase:[1,1],trim:[1,1],left:[2,2],right:[2,2],mid:[2,3],abs:[1,1],int:[1,1],fix:[1,1]}
+const numeric={abs:Math.abs,int:Math.floor,fix:Math.trunc}
 function compile(modules,id,a=analyze(modules),graph=new Map){
  if(graph.has(id))return graph.get(id)
  const p=a.procs.find(d=>d.id===id)
@@ -66,7 +67,7 @@ function compile(modules,id,a=analyze(modules),graph=new Map){
   const proc=x=>{const d=x?.type==='id'&&a.defs[x.def];return d&&['sub','function'].includes(d.kind)?d:null}
   function call(d,bare){
    const u=compile(modules,d.id,a,graph),args=[]
-   const one=()=>{const forced=peek()==='(',param=u.params[args.length];if(!param)bad(r,t[i]);const e=expr(),ref=param.byRef&&!forced&&e.op==='local';if(ref&&(e.field||slots.get(e.name).kind!==param.kind))bad(r,t[i-1]);args.push({e,ref,...param})}
+   const one=()=>{const forced=peek()==='(',param=u.params[args.length];if(!param)bad(r,t[i]);const e=expr(),ref=param.byRef&&!forced&&e.op==='local'&&!slots.get(e.name).const;if(ref&&(e.field||slots.get(e.name).kind!==param.kind))bad(r,t[i-1]);args.push({e,ref,...param})}
    if(bare){if(peek())do one();while(take(','))}else if(take('('))if(!take(')')){do one();while(take(','));need(')')}
    if(args.length!==u.params.length)bad(r,t[0])
    return {op:'call',u,args}
@@ -86,7 +87,7 @@ function compile(modules,id,a=analyze(modules),graph=new Map){
   function atom(){const x=t[i];if(!x)bad(r)
    if(take('(')){const e=expr();need(')');return e}
    if(Object.hasOwn(functions,peek())&&t[i+1]?.k==='('&&t[i].def==null&&!slots.has(peek())){const name=next().k,args=[];need('(');do args.push(expr());while(take(','));need(')');const [min,max]=functions[name];if(args.length<min||args.length>max)bad(r,t[0]);return {op:'fn',name,args}}
-   if(take('-'))return {op:'-',left:num(0),right:expr(8)}
+   if(take('-'))return {op:'-',left:num(0),right:expr(10)}
    if(take('not'))return {op:'not',value:expr(3)}
    if(x.type==='string')return str(literal())
    if(x.type==='number'){i++;if(!Number.isFinite(+x.k))bad(r,x);return num(+x.k)}
@@ -99,7 +100,7 @@ function compile(modules,id,a=analyze(modules),graph=new Map){
    const d=proc(x);if(d?.kind==='function'&&!(d.id===p.id&&t[i+1]?.k!=='(')){i++;return call(d)}
    const e=location();if(slots.get(e.name).collection){need('.');need('count');e.op='count'}return e
   }
-  function expr(min=1){let left=atom();while(true){const prec=['*','/'].includes(peek())?7:['+','-'].includes(peek())?6:peek()==='&'?5:['=','<>','<','>','<=','>='].includes(peek())?4:peek()==='and'?2:peek()==='or'?1:0;if(prec<min)return left;left={op:next().k,left,right:expr(prec+1)}}}
+  function expr(min=1){let left=atom();while(true){const prec=({or:1,and:2,'=':4,'<>':4,'<':4,'>':4,'<=':4,'>=':4,'&':5,'+':6,'-':6,mod:7,'\\':8,'*':9,'/':9,'^':11})[peek()]??0;if(prec<min)return left;left={op:next().k,left,right:expr(prec+1)}}}
   if(take('call')){const d=proc(next());if(!d)bad(r,t[1]);emit('call',{value:call(d)})}
   else if(proc(t[0])&&t[1]?.k!=='='){const d=proc(next());emit('call',{value:call(d,true)})}
   else if(take('exit')){const word=peek();if(word==='for'||word==='do'){i++;const loop=stack.findLast(x=>word==='for'?typeof x==='number':x.loop==='do');if(loop==null)bad(r,t[0]);emit('jump');(word==='for'?code[loop].exits??=[]:loop.exits).push(code.length-1)}else{need(p.kind);emit('exit')}}
@@ -114,19 +115,21 @@ function compile(modules,id,a=analyze(modules),graph=new Map){
    slots.set(x.k,{id:x.def,kind,array,lo,collection,fields,values:collection?[]:Array(hi-lo+1).fill(defaults.get(kind))});emit('dim')
   }else if(take('debug')){need('.');need('print');emit('print',{value:expr()})}
   else if(take('on')){need('error');const resume=take('resume');if(resume)need('next');else{need('goto');need('0')}emit('handler',{resume})}
-  else if(take('for')){const dest=location();if(dest.index||!['integer','long'].includes(slots.get(dest.name).kind))bad(r);need('=');const start=expr();need('to');const limit=expr(),step=take('step')?expr():num(1);stack.push(code.length);emit('for',{dest,start,limit,step})}
+  else if(take('for')){const dest=location();if(dest.index||!['integer','long'].includes(slots.get(dest.name).kind))bad(r);need('=');const start=expr();if(slots.get(dest.name)?.const)bad(r,t[0]);need('to');const limit=expr(),step=take('step')?expr():num(1);stack.push(code.length);emit('for',{dest,start,limit,step})}
   else if(take('next')){const begin=stack.pop();if(typeof begin!=='number')bad(r);if(peek())need(code[begin].dest.name);code[begin].end=code.length;emit('next',{begin});for(const j of code[begin].exits??[])code[j].to=code.length}
   else if(take('select')){need('case');const value=expr();emit('select',{value});stack.push({loop:'select',at:code.length-1,test:null,exits:[],seen:false})}
   else if(take('case')){const block=stack.at(-1);if(block?.loop!=='select'||block.other)bad(r,t[0]);if(block.seen){emit('jump');block.exits.push(code.length-1);code[block.test].else=code.length}block.seen=true
    if(take('else')){block.other=true;block.test=null}else{const sel={op:'selected',at:block.at},test=(op,right)=>({op,left:sel,right});let value=null;do{let one;if(take('is')){const op=next().k;if(!['=','<>','<','>','<=','>='].includes(op))bad(r,t[i-1]);one=test(op,expr())}else{const low=expr();one=take('to')?{op:'and',left:test('>=',low),right:test('<=',expr())}:test('=',low)}value=value?{op:'or',left:value,right:one}:one}while(take(','));emit('if',{value});block.test=code.length-1}}
   else if(peek()==='end'&&t[1]?.k==='select'){i+=2;const block=stack.pop();if(block?.loop!=='select')bad(r,t[0]);if(block.test!=null)code[block.test].else=code.length;for(const j of block.exits)code[j].to=code.length}
+  else if(take('const')){do{const name=next();if(name?.type!=='id'||slots.has(name.k))bad(r,name);const kind=take('as')?next().k:'variant';if(!defaults.has(kind))bad(r,name);need('=');const value=expr();if(!value.type)bad(r,name);slots.set(name.k,{id:name.def,kind,lo:0,values:[defaults.get(kind)],const:true});emit('assign',{dest:{op:'local',name:name.k},value})}while(take(','))}
+  else if(peek()==='msgbox'&&t[0].def==null&&!slots.has('msgbox')){i++;emit('print',{value:expr()})}
   else if(take('if')){const value=expr();need('then');emit('if',{value});stack.push({test:code.length-1,exits:[]})}
   else if(peek()==='elseif'||peek()==='else'){const block=stack.at(-1),word=next().k;if(typeof block!=='object'||block.loop||block.test==null)bad(r,t[0]);emit('jump');block.exits.push(code.length-1);code[block.test].else=code.length;if(word==='else')block.test=null;else{const value=expr();need('then');emit('if',{value});block.test=code.length-1}}
   else if(peek()==='end'&&t[1]?.k==='if'){i+=2;const block=stack.pop();if(typeof block!=='object'||block.loop)bad(r,t[0]);if(block.test!=null)code[block.test].else=code.length;for(const j of block.exits)code[j].to=code.length}
   else if(slots.get(peek())?.collection){const dest=location();need('.');need('add');emit('add',{dest,value:expr()})}
   else{const dest=isCell()?cell():location()
    if(dest.clear){if(multi!==(dest.refs?1:0))bad(r);emit('clear',{dest})}
-   else{need('=');const value=expr();if(multi!==(dest.refs?1:0)+(dest.refs&&value.refs?1:0)||value.clear||value.refs&&value.shape!==dest.shape)bad(r,t[0]);emit('assign',{dest,value})}}
+   else{if(slots.get(dest.name)?.const)bad(r,t[0]);need('=');const value=expr();if(multi!==(dest.refs?1:0)+(dest.refs&&value.refs?1:0)||value.clear||value.refs&&value.shape!==dest.shape)bad(r,t[0]);emit('assign',{dest,value})}}
   if(i!==t.length)bad(r,t[i])
   if(stack.at(-1)?.loop==='select'&&!stack.at(-1).seen&&t[0].k!=='select')bad(r,t[0])
   if(multi&&!['assign','clear'].includes(code.at(-1)?.op))bad(r,t[0])
@@ -170,6 +173,7 @@ export function simulate({modules,id,snapshot,pauseAt}){
   function apply(name,[v,...rest]){
    if(v.type==='Null')return v
    if(v.type==='Error')fault(13)
+   if(Object.hasOwn(numeric,name)){if(typeof v.value!=='number')throw Error('Unsupported argument to '+name);return num(numeric[name](v.value))}
    if(v.type!=='String'&&v.type!=='Empty'&&(name==='len'||!Number.isSafeInteger(v.value)))throw Error('Unsupported argument to '+name)
    const s=String(v.value??''),[a,b]=rest.map(x=>{if(!Number.isInteger(x.value))throw Error('Unsupported argument to '+name);return x.value})
    if(name==='len')return num(s.length)
@@ -196,7 +200,10 @@ export function simulate({modules,id,snapshot,pauseAt}){
    const x=a.value,y=b.value;if(e.op==='&')return account(str(String(x??'')+String(y??'')))
    if(typeof x!=='number'||typeof y!=='number')fault(13)
    if(e.op==='/'&&!y)fault(11)
-   const n=e.op==='+'?x+y:e.op==='-'?x-y:e.op==='*'?x*y:x/y;if(!Number.isFinite(n))fault(6);return num(n)
+   const whole=e.op==='mod'||e.op==='\\'
+   if(whole){if(!Number.isInteger(x)||!Number.isInteger(y))throw Error('Unsupported non-integer operand');if(!y)fault(11)}
+   if(e.op==='^'&&(x<0&&!Number.isInteger(y)||!x&&y<0))fault(5)
+   const n=e.op==='+'?x+y:e.op==='-'?x-y:e.op==='*'?x*y:e.op==='^'?x**y:e.op==='mod'?x%y||0:whole?Math.trunc(x/y)||0:x/y;if(!Number.isFinite(n))fault(6);return num(n)
   }
   while(pc<code.length){const c=code[pc];current=c.span
    if(steps===pauseAt)throw {pause:{status:'Paused',span:c.span,frame:p.label,steps,locals:Object.fromEntries([...frame].map(([k,s])=>[k,s.fields?Object.fromEntries(s.fields):s])),err,output}}

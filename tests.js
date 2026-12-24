@@ -65,5 +65,8 @@ await test('For Step and single-line If',async()=>await printed('Sub Main()\nDim
 await test('Select Case',async()=>await printed('Sub Main()\nDim i As Long\nFor i = 1 To 5\nSelect Case i\nCase 1, 2\nDebug.Print "a"\nCase 3 To 4\nDebug.Print "b"\nCase Is > 4\nDebug.Print "c"\nCase Else\nDebug.Print "d"\nEnd Select\nNext\nEnd Sub')==='a,a,b,b,c')
 await test('string functions',async()=>await printed('Sub Main()\nDebug.Print UCase(Left("abc", 2)) & Mid("hello", 2, 3) & Right("xyz", 1) & Len(Trim("  q "))\nEnd Sub')==='ABellz1')
 await test('single-line If with colon refuses',async()=>await refused('If True Then Debug.Print 1: Debug.Print 2'))
+await test('Mod, integer division, power and precedence',async()=>await printed('Sub Main()\nDebug.Print 17 \\ 5 & "," & 17 Mod 5 & "," & -2 ^ 2 & "," & 2 + 7 Mod 4 * 2\nEnd Sub')==='3,2,-4,9')
+await test('Const, MsgBox and numeric functions',async()=>await printed('Sub Main()\nConst K As Long = 4\nMsgBox Abs(-K) + Int(2.5) + Fix(2.5)\nEnd Sub')==='8')
+await test('Const is read only',async()=>await refused('Const K = 1\nK = 2'))
 log('Finished')
 results.dataset.finished='true'

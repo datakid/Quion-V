@@ -85,5 +85,7 @@ await test('Split, Join, For Each arrays and sheets',async()=>await printed('Sub
 await test('range Row, Column and Address',async()=>await printed('Sub Main()\nDim c As Range\nSet c = Range("B3")\nDebug.Print c.Row & c.Column & c.Address\nEnd Sub')==='32$B$3')
 await test('multiple Dim and module variables',async()=>(await run(await source('Private total As Long\nSub Main()\nDim i As Long, a(1 To 2) As Long, b\nFor i = 1 To 3\nAdd i\nNext\nb = total\nDebug.Print b\nEnd Sub\nSub Add(ByVal n As Long)\ntotal = total + n\nEnd Sub'),1)).output[0].value===6)
 await test('loops over a few thousand rows finish',async()=>await printed('Sub Main()\nDim i As Long, s As Long\nFor i = 1 To 5000\nRange("A" & i).Value = i\ns = s + Range("A" & i).Value\nNext\nDebug.Print s\nDebug.Print WorksheetFunction.Average(Range("A1:A3"))\nEnd Sub')==='12502500,2')
+await test('string order, Like, StrComp and Format',async()=>await printed('Sub Main()\nDebug.Print ("a" < "b") & ("AB12" Like "A?##") & ("x.y" Like "[!a-w].*") & StrComp("b", "a") & Format(1234.5, "#,##0.00")\nEnd Sub')==='truetruetrue11,234.50')
+await test('Resize and range counts',async()=>await printed('Sub Main()\nDim n As Long\nn = 3\nRange("B2").Resize(n, 2).Value = 1\nDebug.Print WorksheetFunction.Sum(Range("B2").Resize(n, 2)) & Range("A1:C4").Rows.Count & Range("A1:C4").Columns.Count & Range("A1:C4").Count\nEnd Sub')==='64312')
 log('Finished')
 results.dataset.finished='true'

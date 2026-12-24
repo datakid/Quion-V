@@ -75,5 +75,7 @@ await test('InStr and Replace',async()=>await printed('Sub Main()\nDebug.Print I
 await test('With on a variable target refuses',async()=>await refused('Dim i As Long\nWith Cells(i, 1)\nEnd With'))
 await test('module Const, constants and implicit Value',async()=>(await run(await source('Private Const K As Long = 3\nSub Main()\nApplication.ScreenUpdating = False\nRange("A1") = K\nCells(2, 1) = Range("A1") + 1\nDebug.Print Cells(2, 1) & vbTab & "x"\nApplication.ScreenUpdating = True\nEnd Sub'))).output[0].value==='4\tx')
 await test('WorksheetFunction and helpers',async()=>await printed('Sub Main()\nRange("A1:A3") = 2\nDebug.Print WorksheetFunction.Sum(Range("A1:A3")) & Application.WorksheetFunction.CountA(Range("A1:A4")) & IIf(IsEmpty(Range("B1")), "e", "f") & Round(2.5) & Sqr(9)\nEnd Sub')==='63e23')
+await test('dynamic Range addresses',async()=>await printed('Sub Main()\nDim i As Long\nDim c As Range\nDim s As Long\nFor i = 1 To 3\nRange("A" & i).Value = i\nNext\ni = 3\nFor Each c In Range("A1:A" & i)\ns = s + c.Value\nNext\nRange("B1:B" & i) = 2\nDebug.Print s & WorksheetFunction.Sum(Range("B1:B" & i))\nRange("A1:B" & i).ClearContents\nDebug.Print IsEmpty(Range("B" & i))\nEnd Sub')==='66,true')
+await test('Optional parameters',async()=>await printed('Sub Main()\nDebug.Print F(1) & F(1, 5)\nEnd Sub\nFunction F(ByVal a As Long, Optional ByVal b As Long = 2) As Long\nF = a + b\nEnd Function')==='36')
 log('Finished')
 results.dataset.finished='true'

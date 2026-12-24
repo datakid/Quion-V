@@ -17,6 +17,12 @@ const numbers=v=>v.filter(x=>typeof x.value==='number').map(x=>x.value)
 const aggregates={sum:v=>numbers(v).reduce((a,b)=>a+b,0),min:v=>numbers(v).length?Math.min(...numbers(v)):0,max:v=>numbers(v).length?Math.max(...numbers(v)):0,counta:v=>v.filter(x=>x.type!=='Empty').length}
 const bank=x=>x%1&&Math.abs(x%1)===.5?2*Math.round(x/2):Math.round(x)
 const numeric={round:bank,cdbl:x=>x,cint:x=>{const n=bank(x);if(n<-32768||n>32767)throw Error('Unsupported CInt range');return n},sqr:x=>{if(x<0)throw Error('Unsupported Sqr of negative');return Math.sqrt(x)},abs:Math.abs,int:Math.floor,fix:Math.trunc,clng:x=>{const n=x%1&&Math.abs(x%1)===.5?2*Math.round(x/2):Math.round(x);if(Math.abs(n)>2147483647)throw Error('Unsupported CLng range');return n}}
+function block(text){
+ const [from,to=from,extra]=String(text).split(':').map(normalize);if(extra)throw Error('Invalid Range '+text)
+ const at=a=>{const [,c,n]=/([A-Z]+)(\d+)/.exec(a);return [+n,[...c].reduce((v,x)=>26*v+x.charCodeAt(0)-64,0)]},[y1,x1]=at(from),[y2,x2]=at(to),h=Math.abs(y2-y1)+1,w=Math.abs(x2-x1)+1
+ if(h*w>10000)throw Error('Range over 10000 cells')
+ return h*w>1?{ref:from,shape:h+'x'+w,refs:Array.from({length:h*w},(_,k)=>address(Math.min(y1,y2)+Math.floor(k/w),Math.min(x1,x2)+k%w))}:{ref:from}
+}
 function compile(modules,id,a=analyze(modules),graph=new Map){
  if(graph.has(id))return graph.get(id)
  const p=a.procs.find(d=>d.id===id)
@@ -27,7 +33,7 @@ function compile(modules,id,a=analyze(modules),graph=new Map){
  const eat=k=>h[j]?.k===k&&!!++j,want=k=>{if(!eat(k))bad(rows[p.line])},type=()=>{const k=h[j++]?.k;if(!defaults.has(k))bad(rows[p.line]);return k}
  if(m.kind!=='Standard'||!p.end||!['sub','function'].includes(p.kind))bad(rows[p.line])
  want(p.kind);j++
- if(eat('('))if(!eat(')')){do{const byRef=!eat('byval');if(byRef)eat('byref');const x=h[j++];if(x?.type!=='id'||x.def==null||slots.has(x.k))bad(rows[p.line]);const kind=eat('as')?type():'variant';params.push({name:x.k,byRef,kind});slots.set(x.k,{id:x.def,kind,lo:0,values:[defaults.get(kind)]})}while(eat(','));want(')')}
+ if(eat('('))if(!eat(')')){do{const optional=eat('optional'),byRef=!eat('byval');if(byRef)eat('byref');const x=h[j++];if(x?.type!=='id'||x.def==null||slots.has(x.k))bad(rows[p.line]);const kind=eat('as')?type():'variant';let fallback=null;if(optional){if(eat('=')){const d=h[j++];fallback=d?.k==='true'||d?.k==='false'?val('Boolean',d.k==='true'):/^\d+(\.\d+)?$/.test(d?.text)?num(+d.text):d?.text?.startsWith('"')?str(d.text.slice(1,-1).replaceAll('""','"')):bad(rows[p.line])}else if(kind!=='variant')fallback=defaults.get(kind);else bad(rows[p.line])}params.push({name:x.k,byRef,kind,fallback});slots.set(x.k,{id:x.def,kind,lo:0,values:[defaults.get(kind)]})}while(eat(','));want(')')}
  if(p.kind==='function'){if(eat('as'))ret=type();if(slots.has(p.k))bad(rows[p.line]);slots.set(p.k,{id:p.id,kind:ret,lo:0,values:[defaults.get(ret)]})}
  if(j!==h.length||!graph.size&&(p.kind!=='sub'||params.length))bad(rows[p.line])
  if(rows[p.end].t.map(x=>x.k).join(' ')!=='end '+p.kind)bad(rows[p.end])
@@ -79,6 +85,7 @@ function compile(modules,id,a=analyze(modules),graph=new Map){
    const u=compile(modules,d.id,a,graph),args=[]
    const one=()=>{const forced=peek()==='(',param=u.params[args.length];if(!param)bad(r,t[i]);const e=expr(),ref=param.byRef&&!forced&&e.op==='local'&&!slots.get(e.name).const;if(ref&&(e.field||slots.get(e.name).kind!==param.kind))bad(r,t[i-1]);args.push({e,ref,...param})}
    if(bare){if(peek())do one();while(take(','))}else if(take('('))if(!take(')')){do one();while(take(','));need(')')}
+   while(args.length<u.params.length&&u.params[args.length].fallback)args.push({...u.params[args.length],e:u.params[args.length].fallback,ref:false})
    if(args.length!==u.params.length)bad(r,t[0])
    return {op:'call',u,args}
   }
@@ -93,10 +100,10 @@ function compile(modules,id,a=analyze(modules),graph=new Map){
   }
   function cell(bare){let sheet,ref,row,col
    if(take('worksheets')){need('(');sheet=literal();need(')');need('.')}
-   let refs,shape;if(take('range')){need('(');const arg=t[i];try{const [from,to=from,extra]=literal().split(':').map(normalize);if(extra)bad(r,arg);const at=a=>{const [,c,n]=/([A-Z]+)(\d+)/.exec(a);return [+n,[...c].reduce((v,x)=>26*v+x.charCodeAt(0)-64,0)]},[y1,x1]=at(from),[y2,x2]=at(to),h=Math.abs(y2-y1)+1,w=Math.abs(x2-x1)+1;if(h*w>10000)bad(r,arg);ref=from;if(h*w>1){shape=h+'x'+w;refs=Array.from({length:h*w},(_,k)=>address(Math.min(y1,y2)+Math.floor(k/w),Math.min(x1,x2)+k%w))}}catch{bad(r,arg)}}else{need('cells');need('(');row=expr();need(',');col=expr()}
-   need(')');if(bare){if(!ref)bad(r,t[0]);return {sheet,refs:refs??[ref]}}
-   if(!ref&&peek()==='.'&&t[i+1]?.k==='end'){if(row.value!==1048576)bad(r,t[i]);i+=2;need('(');need('xlup');need(')');need('.');need('row');return {op:'lastrow',sheet,col}}
-   const offset=shift();if(offset&&refs)bad(r,t[0]);const dotted=take('.'),clear=dotted&&take('clearcontents');if(dotted&&!clear&&!take('value2'))need('value');if(refs)multi++;return {op:'cell',sheet,row,col,ref,refs,shape,clear,offset}
+   let refs,shape,dyn;if(take('range')){need('(');const arg=t[i],e=expr();if(e.type==='String'){try{({ref,refs,shape}=block(e.value))}catch{bad(r,arg)}}else dyn=e}else{need('cells');need('(');row=expr();need(',');col=expr()}
+   need(')');if(bare){if(!ref&&!dyn)bad(r,t[0]);return {sheet,refs:dyn?null:refs??[ref],dyn}}
+   if(!ref&&!dyn&&peek()==='.'&&t[i+1]?.k==='end'){if(row.value!==1048576)bad(r,t[i]);i+=2;need('(');need('xlup');need(')');need('.');need('row');return {op:'lastrow',sheet,col}}
+   const offset=shift();if(offset&&refs)bad(r,t[0]);const dotted=take('.'),clear=dotted&&take('clearcontents');if(dotted&&!clear&&!take('value2'))need('value');if(refs)multi++;return {op:'cell',sheet,row,col,ref,refs,shape,clear,offset,dyn}
   }
   const isCell=()=>['worksheets','range','cells'].includes(peek())
   function atom(){const x=t[i];if(!x)bad(r)
@@ -115,14 +122,14 @@ function compile(modules,id,a=analyze(modules),graph=new Map){
    if(isMember())return member()
    if(Object.hasOwn(constants,peek())&&t[i].def==null&&!slots.has(peek()))return str(constants[next().k])
    const skip=peek()==='application'&&t[i+1]?.k==='.'?2:0
-   if(t[i+skip]?.k==='worksheetfunction'){i+=skip+1;need('.');const name=next().k;if(!Object.hasOwn(aggregates,name))bad(r,t[i-1]);need('(');if(!isCell())bad(r,t[i]);const {sheet,refs}=cell(true);need(')');return {op:'aggregate',name,sheet,refs}}
+   if(t[i+skip]?.k==='worksheetfunction'){i+=skip+1;need('.');const name=next().k;if(!Object.hasOwn(aggregates,name))bad(r,t[i-1]);need('(');if(!isCell())bad(r,t[i]);const range=cell(true);need(')');return {op:'aggregate',name,range}}
    if(peek()==='rows'&&t[i+1]?.k==='.'&&t[i+2]?.k==='count'){i+=3;return num(1048576)}
    const d=proc(x);if(d?.kind==='function'&&!(d.id===p.id&&t[i+1]?.k!=='(')){i++;return call(d)}
    const e=location();if(slots.get(e.name).collection){need('.');need('count');e.op='count'}return e
   }
   function expr(min=1){let left=atom();while(true){const prec=({or:1,and:2,'=':4,'<>':4,'<':4,'>':4,'<=':4,'>=':4,'&':5,'+':6,'-':6,mod:7,'\\':8,'*':9,'/':9,'^':11})[peek()]??0;if(prec<min)return left;left={op:next().k,left,right:expr(prec+1)}}}
   if(peek()==='dim'&&t[2]?.k==='as'&&t[3]?.k==='range'&&t.length===4){if(slots.has(t[1].k))bad(r,t[1]);slots.set(t[1].k,{id:t[1].def,kind:'range',lo:0,values:[null]});i=4}
-  else if(peek()==='for'&&t[1]?.k==='each'){i+=2;const name=next().k;if(slots.get(name)?.kind!=='range')bad(r,t[2]);need('in');if(!isCell())bad(r,t[i]);const {sheet,refs}=cell(true);stack.push(code.length);emit('each',{dest:{op:'local',name},sheet,refs})}
+  else if(peek()==='for'&&t[1]?.k==='each'){i+=2;const name=next().k;if(slots.get(name)?.kind!=='range')bad(r,t[2]);need('in');if(!isCell())bad(r,t[i]);const range=cell(true);stack.push(code.length);emit('each',{dest:{op:'local',name},sheet:range.sheet,range})}
   else if(take('call')){const d=proc(next());if(!d)bad(r,t[1]);emit('call',{value:call(d)})}
   else if(proc(t[0])&&t[1]?.k!=='='){const d=proc(next());emit('call',{value:call(d,true)})}
   else if(take('exit')){const word=peek();if(word==='for'||word==='do'){i++;const loop=stack.findLast(x=>word==='for'?typeof x==='number':x.loop==='do');if(loop==null)bad(r,t[0]);emit('jump');(word==='for'?code[loop].exits??=[]:loop.exits).push(code.length-1)}else{need(p.kind);emit('exit')}}
@@ -161,7 +168,7 @@ function compile(modules,id,a=analyze(modules),graph=new Map){
 export function preflight({modules,id}){
  const a=analyze(modules),p=a.procs.find(d=>d.id===id)
  if(!p)throw Error('Select a procedure')
- const signatures=new Map([['worksheets','Literal sheet name'],['range','Literal A1 address or block, up to 10000 cells'],['clearcontents','Clears values and formulas'],['cells','One-based row and column'],['value','Cell or same-shape block, no recalculation'],['print','Debug output only'],['count','Collection size'],['add','Append one value'],['number','Current error number']])
+ const signatures=new Map([['worksheets','Literal sheet name'],['range','A1 address or block, up to 10000 cells'],['clearcontents','Clears values and formulas'],['cells','One-based row and column'],['value','Cell or same-shape block, no recalculation'],['print','Debug output only'],['count','Collection size'],['add','Append one value'],['number','Current error number']])
  let refusal=null
  const units=new Map
  try{compile(modules,id,a,units)}catch(e){refusal=e.message}
@@ -187,7 +194,14 @@ export function simulate({modules,id,snapshot,pauseAt}){
   let pc=0,resume=false
   function at(e){const slot=frame.get(e.name),s=e.field?slot.fields.get(e.field):slot,index=e.index?read(e.index).value:0;if(!Number.isInteger(index))fault(13);const j=e.index?index-s.lo:s.base??0;if(!Number.isInteger(j)||j<0||j>=s.values.length)fault(9);return [s,j]}
   function local(e,v){const [s,j]=at(e);if(v)s.values[j]=cast(s.kind,v);return s.values[j]}
+  function resolve(e){
+   if(!e.dyn)return e
+   const v=read(e.dyn);if(v.type!=='String')throw Error('Unsupported Range address')
+   const found=block(v.value);if(found.refs&&e.offset)throw Error('Unsupported block Offset')
+   return {...e,dyn:null,...found}
+  }
   function cell(e,v){
+   e=resolve(e);if(e.refs)throw Error('Unsupported multi-cell value')
    let ref=e.ref??address(read(e.row).value,read(e.col).value)
    if(e.offset){const [,c,n]=/([A-Z]+)(\d+)/.exec(ref),[down,across]=e.offset.map(x=>read(x).value);ref=address(+n+down,[...c].reduce((a,x)=>26*a+x.charCodeAt(0)-64,0)+across)}
    return book.cell(e.sheet,ref,v,current)
@@ -219,11 +233,11 @@ export function simulate({modules,id,snapshot,pauseAt}){
    if((name==='ucase'||name==='lcase')&&out.length!==s.length)throw Error('Unsupported case conversion')
    return account(str(out))
   }
-  const set=(f,k)=>frame.get(f.dest.name).values[0]={sheet:f.sheet,ref:f.refs[k]}
+  const set=(f,refs,k)=>frame.get(f.dest.name).values[0]={sheet:f.sheet,ref:refs[k]}
   function member(e,v){const at=frame.get(e.name).values[0];if(!at)throw Error('Unsupported unset range');return cell({...at,offset:e.offset},v)}
   function lastRow(e){const name=e.sheet??book.active,cells=book.sheets.get(name);if(!cells)throw Error('Unknown sheet '+name);const column=address(1,read(e.col).value).slice(0,-1);let last=1;for(const [ref,v] of cells){const [,c,n]=/([A-Z]+)(\d+)/.exec(ref);if(c===column&&(v.type!=='Empty'||v.formula!=null))last=Math.max(last,+n)}return num(last)}
   function read(e){
-   if(e.op==='aggregate'){const values=e.refs.map(ref=>book.cell(e.sheet,ref,undefined,current));if(values.some(x=>x.type==='Error'))throw Error('Unsupported error value in '+e.name);return num(aggregates[e.name](values))}
+   if(e.op==='aggregate'){const range=resolve(e.range),values=(range.refs??[range.ref]).map(ref=>book.cell(range.sheet,ref,undefined,current));if(values.some(x=>x.type==='Error'))throw Error('Unsupported error value in '+e.name);return num(aggregates[e.name](values))}
    if(e.op==='member')return member(e)
    if(e.op==='lastrow')return lastRow(e)
    if(e.op==='fn')return apply(e.name,e.args.map(read))
@@ -255,16 +269,16 @@ export function simulate({modules,id,snapshot,pauseAt}){
     if(c.op==='exit'){err=0;break}
     if(c.op==='call')call(c.value)
     if(c.op==='handler'){resume=c.resume;err=0}
-    if(c.op==='clear')for(const ref of c.dest.refs??[c.dest.ref])cell({...c.dest,ref},account({...empty}))
-    if(c.op==='assign'){const {dest,value}=c,refs=dest.refs;if(refs){const all=value.refs?value.refs.map(ref=>account(cell({...value,ref}))):null,one=all?null:account(read(value));refs.forEach((ref,k)=>cell({...dest,ref},all?all[k]:account({...one})))}else{const v=account(read(value));({cell,member}[dest.op]??local)(dest,v)}}
+    if(c.op==='clear'){const dest=resolve(c.dest);for(const ref of dest.refs??[dest.ref])cell({...dest,ref,refs:null},account({...empty}))}
+    if(c.op==='assign'){const dest=resolve(c.dest),value=resolve(c.value),refs=dest.refs;if(value.refs&&(!refs||value.shape!==dest.shape))throw Error('Unsupported range shape');if(refs){const all=value.refs?value.refs.map(ref=>account(cell({...value,ref,refs:null}))):null,one=all?null:account(read(value));refs.forEach((ref,k)=>cell({...dest,ref,refs:null},all?all[k]:account({...one})))}else{const v=account(read(value));({cell,member}[dest.op]??local)(dest,v)}}
     if(c.op==='if'&&truth(read(c.value))===!!c.until)pc=c.else-1
     if(c.op==='jump')pc=c.to-1
     if(c.op==='add')frame.get(c.dest.name).values.push(account(read(c.value)))
     if(c.op==='print')output.push(account(read(c.value)))
     if(c.op==='for'){const start=read(c.start),max=read(c.limit).value;if(!Number.isInteger(max))throw Error('Unsupported For limit');const step=read(c.step).value;if(!Number.isInteger(step))throw Error('Unsupported For step');limits[pc]={max,step};const v=local(c.dest,start).value;if(step<0?v<max:v>max)pc=c.end}
     if(c.op==='select')limits[pc]=account(read(c.value))
-    if(c.op==='each'){limits[pc]={k:0};set(c,0)}
-    if(c.op==='next'&&code[c.begin].op==='each'){const f=code[c.begin],k=++limits[c.begin].k;if(k<f.refs.length){set(f,k);pc=c.begin}}
+    if(c.op==='each'){const range=resolve(c.range),refs=range.refs??[range.ref];limits[pc]={k:0,refs};set(c,refs,0)}
+    if(c.op==='next'&&code[c.begin].op==='each'){const f=code[c.begin],state=limits[c.begin],k=++state.k;if(k<state.refs.length){set(f,state.refs,k);pc=c.begin}}
     else if(c.op==='next'){const f=code[c.begin];const {max,step}=limits[c.begin],v=local(f.dest,num(local(f.dest).value+step)).value;if(step<0?v>=max:v<=max)pc=c.begin}
    }catch(e){
     if(e.pause)throw e

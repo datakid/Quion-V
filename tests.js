@@ -61,5 +61,9 @@ await test('saved test round trip and mismatch',async()=>{const book=s.book,firs
 await test('invalid test file refused',async()=>{try{readTest('{"format":"x"}')}catch{return true}})
 await test('Do, While and Exit loops',async()=>await printed('Sub Main()\nDim n As Long\nDo While n < 3\nn = n + 1\nLoop\nDo\nn = n + 1\nLoop Until n >= 5\nWhile n < 7\nn = n + 1\nWend\nDo\nn = n + 1\nIf n = 10 Then\nExit Do\nEnd If\nLoop\nFor n = n To 20\nExit For\nNext\nDebug.Print n\nEnd Sub')==='10')
 await test('endless loop stops and mismatched loop refuses',async()=>{let stopped=false;try{await printed('Sub Main()\nDo\nLoop\nEnd Sub')}catch(e){stopped=String(e).includes('Step budget')}return stopped&&await refused('Do\nWend')&&await refused('Exit For')})
+await test('For Step and single-line If',async()=>await printed('Sub Main()\nDim i As Long\nDim s As Long\nFor i = 5 To 1 Step -2\nIf i = 3 Then s = s + 10 Else s = s + i\nNext\nDebug.Print s\nEnd Sub')==='16')
+await test('Select Case',async()=>await printed('Sub Main()\nDim i As Long\nFor i = 1 To 5\nSelect Case i\nCase 1, 2\nDebug.Print "a"\nCase 3 To 4\nDebug.Print "b"\nCase Is > 4\nDebug.Print "c"\nCase Else\nDebug.Print "d"\nEnd Select\nNext\nEnd Sub')==='a,a,b,b,c')
+await test('string functions',async()=>await printed('Sub Main()\nDebug.Print UCase(Left("abc", 2)) & Mid("hello", 2, 3) & Right("xyz", 1) & Len(Trim("  q "))\nEnd Sub')==='ABellz1')
+await test('single-line If with colon refuses',async()=>await refused('If True Then Debug.Print 1: Debug.Print 2'))
 log('Finished')
 results.dataset.finished='true'

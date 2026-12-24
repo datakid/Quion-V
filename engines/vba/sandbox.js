@@ -38,10 +38,28 @@ function compile(modules,id,a=analyze(modules),graph=new Map){
   }
   return fields
  }
+ const statements=[];let joined=[],first=null
  for(const r of rows.slice(p.line+1,p.end)){
-  const t=r.t;if(!t.length)continue
+  const tail=/(^|\s)_\s*$/.test(m.visible[r.line]),cont=tail&&r.t.at(-1)?.k==='_'
+  if(tail&&r.tokens.at(-1)?.type==='comment'||!r.t.length&&joined.length)bad(r)
+  if(!r.t.length)continue
+  first??=r;joined.push(...r.t.slice(0,cont?-1:r.t.length).map(x=>({...x,line:r.line})))
+  if(cont)continue
+  let part=[],n=0
+  for(const x of [...joined,null]){
+   if(x&&x.k!==':'){part.push(x);continue}
+   if(x&&(part.at(-1)?.k==='then'||!n&&part.length===1&&part[0].type==='id'))bad(first,x)
+   if(!part.length)continue
+   if(n++&&part[0].k==='dim')bad(first,part[0])
+   statements.push({mi:p.mi,line:part[0].line,t:part});part=[]
+  }
+  joined=[];first=null
+ }
+ if(joined.length)bad(first)
+ for(const r of statements){
+  const t=r.t
   let i=0;const peek=()=>t[i]?.k,take=k=>peek()===k?(i++,true):false,need=k=>{if(!take(k))bad(r,t[i])},next=()=>t[i++]||bad(r),literal=()=>{const x=next();if(x.type!=='string')bad(r,x);return x.text.slice(1,-1).replaceAll('""','"')}
-  const span={mi:p.mi,line:r.line+1,col:t[0].col+1,end:t.at(-1).col+t.at(-1).text.length},emit=(op,data={})=>code.push({op,span,...data})
+  const span={mi:p.mi,line:r.line+1,col:t[0].col+1,end:t.findLast(x=>x.line===r.line).col+t.findLast(x=>x.line===r.line).text.length},emit=(op,data={})=>code.push({op,span,...data})
   const proc=x=>{const d=x?.type==='id'&&a.defs[x.def];return d&&['sub','function'].includes(d.kind)?d:null}
   function call(d,bare){
    const u=compile(modules,d.id,a,graph),args=[]

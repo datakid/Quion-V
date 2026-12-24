@@ -51,5 +51,8 @@ await test('callee error reaches caller handler',async()=>await printed('Sub Mai
 await test('unsupported callee refuses before writes',async()=>(await check(await source('Sub Main()\nRange("A1").Value = 1\nBad\nEnd Sub\nSub Bad()\nUnknownThing\nEnd Sub'))).refusal.includes('UnknownThing'))
 await test('runaway recursion stops',async()=>{try{await printed('Sub Main()\nMain\nEnd Sub')}catch(e){return String(e).includes('Stack limit')}})
 await test('logical operators and precedence',async()=>await printed('Sub Main()\nDebug.Print Not 1 = 2 And 3 > 2\nDebug.Print True Or False And False\nEnd Sub')==='true,true')
+const refused=async body=>!!(await check(await source('Sub Main()\n'+body+'\nEnd Sub'))).refusal
+await test('continuations and colon statements',async()=>await printed('Sub Main()\nDim n As Long: n = 1 + _\n  2 + _\n  3: Debug.Print n\nEnd Sub')==='6')
+await test('labels, single-line If and continued comments refuse',async()=>await refused('Here: Debug.Print 1')&&await refused('If True Then: Debug.Print 1\nEnd If')&&await refused("' note _\nDebug.Print 1"))
 log('Finished')
 results.dataset.finished='true'

@@ -43,5 +43,12 @@ const branch=async n=>(await run(await fixture('Dim n As Long\nn = '+n+'\nIf n >
 await test('block If branches',async()=>await branch(11)==='high,11'&&await branch(5)==='five,5'&&await branch(1)==='low,1')
 await test('If inside For',async()=>(await run(await fixture('Dim i As Long\nDim s As Long\nFor i = 1 To 4\nIf i <> 2 Then\ns = s + i\nEnd If\nNext i\nDebug.Print s'))).output[0].value===8)
 await test('unbalanced If refuses',async()=>!!(await check(await fixture('If True Then\nDebug.Print 1'))).refusal)
+const source=async code=>(await extract([new File(['Attribute VB_Name = "Demo"\nOption Explicit\n'+code],'demo.bas')])).modules
+const printed=async code=>(await run(await source(code))).output.map(x=>x.value).join()
+await test('ByRef, ByVal and forced copy',async()=>await printed('Sub Main()\nDim n As Long\nBump n\nCall Keep(n)\nBump (n)\nDebug.Print n\nEnd Sub\nSub Bump(x As Long)\nx = x + 1\nEnd Sub\nSub Keep(ByVal x As Long)\nx = 99\nEnd Sub')==='1')
+await test('recursive function and Exit',async()=>await printed('Sub Main()\nDebug.Print Fact(5)\nEnd Sub\nFunction Fact(ByVal n As Long) As Long\nIf n <= 1 Then\nFact = 1\nExit Function\nEnd If\nFact = n * Fact(n - 1)\nEnd Function')==='120')
+await test('callee error reaches caller handler',async()=>await printed('Sub Main()\nOn Error Resume Next\nBoom\nDebug.Print Err.Number\nEnd Sub\nSub Boom()\nDebug.Print 1 / 0\nEnd Sub')==='11')
+await test('unsupported callee refuses before writes',async()=>(await check(await source('Sub Main()\nRange("A1").Value = 1\nBad\nEnd Sub\nSub Bad()\nUnknownThing\nEnd Sub'))).refusal.includes('UnknownThing'))
+await test('runaway recursion stops',async()=>{try{await printed('Sub Main()\nMain\nEnd Sub')}catch(e){return String(e).includes('Stack limit')}})
 log('Finished')
 results.dataset.finished='true'

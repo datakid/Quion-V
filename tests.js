@@ -80,5 +80,6 @@ await test('Optional parameters',async()=>await printed('Sub Main()\nDebug.Print
 await test('ReDim Preserve and bounds',async()=>await printed('Sub Main()\nDim a() As Long\nReDim a(1)\na(1) = 7\nReDim Preserve a(3)\nDebug.Print a(1) & UBound(a) & LBound(a)\nEnd Sub')==='730')
 await test('Range from corners',async()=>await printed('Sub Main()\nRange(Cells(1, 1), Cells(3, 1)).Value = 2\nDebug.Print WorksheetFunction.Sum(Range(Cells(1, 1), Cells(3, 1)))\nEnd Sub')==='6')
 await test('error handler labels and Resume',async()=>await printed('Sub Main()\nOn Error GoTo Fail\nDebug.Print 1 / 0\nDebug.Print "after"\nExit Sub\nFail:\nDebug.Print Err.Number\nResume Next\nEnd Sub')==='11,after')
+await test('worksheet and range variables',async()=>await printed('Sub Main()\nDim ws As Worksheet\nDim r As Range\nSet ws = ActiveSheet\nws.Range("A1").Value = 4\nWith ws\n.Cells(2, 1).Value = 5\nEnd With\nSet r = ws.Range("A2")\nDebug.Print r.Value + ws.Cells(1, 1).Value & ws.Cells(Rows.Count, 1).End(xlUp).Row\nEnd Sub')==='92')
 log('Finished')
 results.dataset.finished='true'

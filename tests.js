@@ -39,5 +39,9 @@ const check=modules=>runtime.request('fixtures',1,{modules,id:0},{engine:'vba',o
 await test('sample preflight without simulation',async()=>{const r=await check(s.modules);return !r.refusal&&r.members.filter(x=>x.label==='Value').length===3&&!r.history})
 await test('preflight reports unsupported member',async()=>{const r=await check(await fixture('Range("A1").ClearContents'));return r.refusal.includes('ClearContents')&&r.members.some(x=>x.label==='ClearContents')})
 await test('repeated writes collapse to no change',async()=>{const r=await run(await fixture('Range("A1").Value = 1\nRange("A1").Value = Empty'));return !r.diff.length&&r.history.length===2&&r.history[1].before.value===1})
+const branch=async n=>(await run(await fixture('Dim n As Long\nn = '+n+'\nIf n > 10 Then\nDebug.Print "high"\nElseIf n = 5 Then\nDebug.Print "five"\nElse\nDebug.Print "low"\nEnd If\nDebug.Print n'))).output.map(x=>x.value).join()
+await test('block If branches',async()=>await branch(11)==='high,11'&&await branch(5)==='five,5'&&await branch(1)==='low,1')
+await test('If inside For',async()=>(await run(await fixture('Dim i As Long\nDim s As Long\nFor i = 1 To 4\nIf i <> 2 Then\ns = s + i\nEnd If\nNext i\nDebug.Print s'))).output[0].value===8)
+await test('unbalanced If refuses',async()=>!!(await check(await fixture('If True Then\nDebug.Print 1'))).refusal)
 log('Finished')
 results.dataset.finished='true'

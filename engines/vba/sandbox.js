@@ -58,7 +58,7 @@ function compile(modules,id,a=analyze(modules)){
    if(isCell())return cell()
    const e=location();if(slots.get(e.name).collection){need('.');need('count');e.op='count'}return e
   }
-  function expr(min=1){let left=atom();while(true){const prec=['+','-'].includes(peek())?2:['*','/'].includes(peek())?3:peek()==='&'?1:0;if(prec<min)return left;left={op:next().k,left,right:expr(prec+1)}}}
+  function expr(min=1){let left=atom();while(true){const prec=['*','/'].includes(peek())?4:['+','-'].includes(peek())?3:peek()==='&'?2:['=','<>','<','>','<=','>='].includes(peek())?1:0;if(prec<min)return left;left={op:next().k,left,right:expr(prec+1)}}}
   if(take('dim')){
    const x=next();if(x.type!=='id'||slots.has(x.k)||x.def==null||['range','cells','worksheets','err','debug','cverr'].includes(x.k))bad(r,x)
    let array=false,lo=0,hi=0,kind='variant',collection=false,fields
@@ -69,7 +69,10 @@ function compile(modules,id,a=analyze(modules)){
   }else if(take('debug')){need('.');need('print');emit('print',{value:expr()})}
   else if(take('on')){need('error');const resume=take('resume');if(resume)need('next');else{need('goto');need('0')}emit('handler',{resume})}
   else if(take('for')){const dest=location();if(dest.index||!['integer','long'].includes(slots.get(dest.name).kind))bad(r);need('=');const start=expr();need('to');const limit=expr();stack.push(code.length);emit('for',{dest,start,limit})}
-  else if(take('next')){const begin=stack.pop();if(begin==null)bad(r);if(peek())need(code[begin].dest.name);code[begin].end=code.length;emit('next',{begin})}
+  else if(take('next')){const begin=stack.pop();if(typeof begin!=='number')bad(r);if(peek())need(code[begin].dest.name);code[begin].end=code.length;emit('next',{begin})}
+  else if(take('if')){const value=expr();need('then');emit('if',{value});stack.push({test:code.length-1,exits:[]})}
+  else if(peek()==='elseif'||peek()==='else'){const block=stack.at(-1),word=next().k;if(typeof block!=='object'||block.test==null)bad(r,t[0]);emit('jump');block.exits.push(code.length-1);code[block.test].else=code.length;if(word==='else')block.test=null;else{const value=expr();need('then');emit('if',{value});block.test=code.length-1}}
+  else if(peek()==='end'&&t[1]?.k==='if'){i+=2;const block=stack.pop();if(typeof block!=='object')bad(r,t[0]);if(block.test!=null)code[block.test].else=code.length;for(const j of block.exits)code[j].to=code.length}
   else if(slots.get(peek())?.collection){const dest=location();need('.');need('add');emit('add',{dest,value:expr()})}
   else{const dest=isCell()?cell():location();need('=');emit('assign',{dest,value:expr()})}
   if(i!==t.length)bad(r,t[i])
@@ -97,6 +100,8 @@ export function simulate({modules,id,snapshot,pauseAt}){
  function account(v){used+=32+(typeof v.value==='string'?v.value.length*2:0);if(used>1048576)throw Error('Memory budget');return v}
  function local(e,v){const slot=slots.get(e.name),s=e.field?slot.fields.get(e.field):slot,index=e.index?read(e.index).value:0;if(!Number.isInteger(index))fault(13);const j=e.index?index-s.lo:0;if(!Number.isInteger(j)||j<0||j>=s.values.length)fault(9);if(v)s.values[j]=cast(s.kind,v);return s.values[j]}
  function cell(e,v){return book.cell(e.sheet,e.ref??address(read(e.row).value,read(e.col).value),v,code[pc].span)}
+ function truth(v){if(v.type==='Null'||v.type==='Empty')return false;if(typeof v.value!=='number'&&typeof v.value!=='boolean'||v.type==='Error')fault(13);return !!v.value}
+ function compare(op,a,b){const blank=(v,o)=>v.type==='Empty'?typeof o.value==='string'?'':typeof o.value==='boolean'?false:0:v.value,x=blank(a,b),y=blank(b,a);if(typeof x!==typeof y||typeof x!=='number'&&op!=='='&&op!=='<>')throw Error('Unsupported comparison');return val('Boolean',op==='='?x===y:op==='<>'?x!==y:op==='<'?x<y:op==='>'?x>y:op==='<='?x<=y:x>=y)}
  function read(e){
   if(e.type)return e
   if(e.op==='err')return num(err)
@@ -105,6 +110,7 @@ export function simulate({modules,id,snapshot,pauseAt}){
   if(e.op==='count')return num(slots.get(e.name).values.length)
   const a=read(e.left),b=read(e.right);if(a.type==='Null'||b.type==='Null')return val('Null',null)
   if(a.type==='Error'||b.type==='Error')fault(13)
+  if(['=','<>','<','>','<=','>='].includes(e.op))return compare(e.op,a,b)
   const x=a.value,y=b.value;if(e.op==='&')return account(str(String(x??'')+String(y??'')))
   if(typeof x!=='number'||typeof y!=='number')fault(13)
   if(e.op==='/'&&!y)fault(11)
@@ -115,11 +121,13 @@ export function simulate({modules,id,snapshot,pauseAt}){
    if(++steps>10000)throw Error('Step budget')
    if(c.op==='handler'){resume=c.resume;err=0}
    if(c.op==='assign')(c.dest.op==='cell'?cell:local)(c.dest,account(read(c.value)))
+   if(c.op==='if'&&!truth(read(c.value)))pc=c.else-1
+   if(c.op==='jump')pc=c.to-1
    if(c.op==='add')slots.get(c.dest.name).values.push(account(read(c.value)))
    if(c.op==='print')output.push(account(read(c.value)))
    if(c.op==='for'){const start=read(c.start);c.max=read(c.limit).value;if(!Number.isInteger(c.max))throw Error('Unsupported For limit');if(local(c.dest,start).value>c.max)pc=c.end}
    if(c.op==='next'){const f=code[c.begin];if(local(f.dest,num(local(f.dest).value+1)).value<=f.max)pc=c.begin}
-  }catch(e){if(resume&&e.number&&!['for','next'].includes(c.op))err=e.number;else throw Error(`${e.message} at ${p.label}:${c.span.line}:${c.span.col}–${c.span.end}`)}
+  }catch(e){if(resume&&e.number&&!['for','next','if'].includes(c.op))err=e.number;else throw Error(`${e.message} at ${p.label}:${c.span.line}:${c.span.col}–${c.span.end}`)}
   pc++
  }
  return {status:'Complete',steps,output,err,diff:book.diff(),history:book.history}

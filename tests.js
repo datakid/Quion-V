@@ -73,5 +73,7 @@ await test('CLng rounds to even and CStr',async()=>await printed('Sub Main()\nDe
 await test('With blocks and Offset',async()=>await printed('Sub Main()\nWith Range("A1")\n.Value = 4\n.Offset(1, 0).Value = .Value + 1\nEnd With\nDebug.Print Cells(1, 1).Offset(1, 0).Value\nEnd Sub')==='5')
 await test('InStr and Replace',async()=>await printed('Sub Main()\nDebug.Print InStr("banana", "na") & InStr(4, "banana", "na") & Replace("a-b-c", "-", "+")\nEnd Sub')==='35a+b+c')
 await test('With on a variable target refuses',async()=>await refused('Dim i As Long\nWith Cells(i, 1)\nEnd With'))
+await test('module Const, constants and implicit Value',async()=>(await run(await source('Private Const K As Long = 3\nSub Main()\nApplication.ScreenUpdating = False\nRange("A1") = K\nCells(2, 1) = Range("A1") + 1\nDebug.Print Cells(2, 1) & vbTab & "x"\nApplication.ScreenUpdating = True\nEnd Sub'))).output[0].value==='4\tx')
+await test('WorksheetFunction and helpers',async()=>await printed('Sub Main()\nRange("A1:A3") = 2\nDebug.Print WorksheetFunction.Sum(Range("A1:A3")) & Application.WorksheetFunction.CountA(Range("A1:A4")) & IIf(IsEmpty(Range("B1")), "e", "f") & Round(2.5) & Sqr(9)\nEnd Sub')==='63e23')
 log('Finished')
 results.dataset.finished='true'

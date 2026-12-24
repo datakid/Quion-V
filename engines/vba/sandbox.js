@@ -11,8 +11,12 @@ function cast(kind,v){
  if(v.value>=max||v.value< -max)fault(6)
  return val(defaults.get(kind).type,v.value)
 }
-const functions={len:[1,1],ucase:[1,1],lcase:[1,1],trim:[1,1],left:[2,2],right:[2,2],mid:[2,3],cstr:[1,1],clng:[1,1],instr:[2,3],replace:[3,3],abs:[1,1],int:[1,1],fix:[1,1]}
-const numeric={abs:Math.abs,int:Math.floor,fix:Math.trunc,clng:x=>{const n=x%1&&Math.abs(x%1)===.5?2*Math.round(x/2):Math.round(x);if(Math.abs(n)>2147483647)throw Error('Unsupported CLng range');return n}}
+const functions={len:[1,1],ucase:[1,1],lcase:[1,1],trim:[1,1],left:[2,2],right:[2,2],mid:[2,3],cstr:[1,1],clng:[1,1],cint:[1,1],cdbl:[1,1],round:[1,1],sqr:[1,1],iif:[3,3],isempty:[1,1],isnumeric:[1,1],instr:[2,3],replace:[3,3],abs:[1,1],int:[1,1],fix:[1,1]}
+const constants={vbcrlf:'\r\n',vbnewline:'\r\n',vblf:'\n',vbtab:'\t',vbnullstring:''}
+const numbers=v=>v.filter(x=>typeof x.value==='number').map(x=>x.value)
+const aggregates={sum:v=>numbers(v).reduce((a,b)=>a+b,0),min:v=>numbers(v).length?Math.min(...numbers(v)):0,max:v=>numbers(v).length?Math.max(...numbers(v)):0,counta:v=>v.filter(x=>x.type!=='Empty').length}
+const bank=x=>x%1&&Math.abs(x%1)===.5?2*Math.round(x/2):Math.round(x)
+const numeric={round:bank,cdbl:x=>x,cint:x=>{const n=bank(x);if(n<-32768||n>32767)throw Error('Unsupported CInt range');return n},sqr:x=>{if(x<0)throw Error('Unsupported Sqr of negative');return Math.sqrt(x)},abs:Math.abs,int:Math.floor,fix:Math.trunc,clng:x=>{const n=x%1&&Math.abs(x%1)===.5?2*Math.round(x/2):Math.round(x);if(Math.abs(n)>2147483647)throw Error('Unsupported CLng range');return n}}
 function compile(modules,id,a=analyze(modules),graph=new Map){
  if(graph.has(id))return graph.get(id)
  const p=a.procs.find(d=>d.id===id)
@@ -61,8 +65,11 @@ function compile(modules,id,a=analyze(modules),graph=new Map){
  }
  if(joined.length)bad(first)
  const withs=[],host=['worksheets','range','cells']
+ const spans=a.procs.filter(x=>x.mi===p.mi),used=new Set(statements.flatMap(x=>x.t.map(y=>y.k)))
+ for(const r of [...rows].reverse()){const at=r.t.findIndex(x=>x.k==='const');if(at<0||at>1||spans.some(x=>r.line>=x.line&&r.line<=(x.end??x.line))||!r.t.some((x,j)=>r.t[j+1]?.k!=='.'&&x.type==='id'&&used.has(x.k)))continue;statements.unshift({mi:p.mi,line:r.line,t:r.t.slice(at).map(x=>({...x,line:r.line}))})}
  for(const r of statements){
   const t=r.t.flatMap((x,j)=>{const y=r.t[j-1];return x.k==='.'&&(!y||y.line!==x.line||y.col+y.text.length<x.col||y.k==='(')?[...(withs.at(-1)??bad(r,x)).map(z=>({...z,col:x.col,line:x.line})),x]:[x]});let multi=0
+  if(t[0].k==='application'&&t[1]?.k==='.'&&['screenupdating','enableevents','displayalerts'].includes(t[2]?.k)&&t[3]?.k==='='&&['true','false'].includes(t[4]?.k)&&t.length===5)continue
   if(t[0].k==='with'){const prefix=t.slice(1);if(!host.includes(prefix[0]?.k)||prefix.some(z=>z.type==='id'&&!host.includes(z.k)))bad(r,t[0]);withs.push(prefix);continue}
   if(t[0].k==='end'&&t[1]?.k==='with'&&t.length===2){if(!withs.pop())bad(r,t[0]);continue}
   let i=0;const peek=()=>t[i]?.k,take=k=>peek()===k?(i++,true):false,need=k=>{if(!take(k))bad(r,t[i])},next=()=>t[i++]||bad(r),literal=()=>{const x=next();if(x.type!=='string')bad(r,x);return x.text.slice(1,-1).replaceAll('""','"')}
@@ -89,7 +96,7 @@ function compile(modules,id,a=analyze(modules),graph=new Map){
    let refs,shape;if(take('range')){need('(');const arg=t[i];try{const [from,to=from,extra]=literal().split(':').map(normalize);if(extra)bad(r,arg);const at=a=>{const [,c,n]=/([A-Z]+)(\d+)/.exec(a);return [+n,[...c].reduce((v,x)=>26*v+x.charCodeAt(0)-64,0)]},[y1,x1]=at(from),[y2,x2]=at(to),h=Math.abs(y2-y1)+1,w=Math.abs(x2-x1)+1;if(h*w>10000)bad(r,arg);ref=from;if(h*w>1){shape=h+'x'+w;refs=Array.from({length:h*w},(_,k)=>address(Math.min(y1,y2)+Math.floor(k/w),Math.min(x1,x2)+k%w))}}catch{bad(r,arg)}}else{need('cells');need('(');row=expr();need(',');col=expr()}
    need(')');if(bare){if(!ref)bad(r,t[0]);return {sheet,refs:refs??[ref]}}
    if(!ref&&peek()==='.'&&t[i+1]?.k==='end'){if(row.value!==1048576)bad(r,t[i]);i+=2;need('(');need('xlup');need(')');need('.');need('row');return {op:'lastrow',sheet,col}}
-   const offset=shift();if(offset&&refs)bad(r,t[0]);need('.');const clear=!!refs||!!ref?take('clearcontents'):false;if(!clear)need('value');if(refs)multi++;return {op:'cell',sheet,row,col,ref,refs,shape,clear,offset}
+   const offset=shift();if(offset&&refs)bad(r,t[0]);const dotted=take('.'),clear=dotted&&take('clearcontents');if(dotted&&!clear&&!take('value2'))need('value');if(refs)multi++;return {op:'cell',sheet,row,col,ref,refs,shape,clear,offset}
   }
   const isCell=()=>['worksheets','range','cells'].includes(peek())
   function atom(){const x=t[i];if(!x)bad(r)
@@ -106,6 +113,9 @@ function compile(modules,id,a=analyze(modules),graph=new Map){
    if(take('err')){need('.');need('number');return {op:'err'}}
    if(isCell())return cell()
    if(isMember())return member()
+   if(Object.hasOwn(constants,peek())&&t[i].def==null&&!slots.has(peek()))return str(constants[next().k])
+   const skip=peek()==='application'&&t[i+1]?.k==='.'?2:0
+   if(t[i+skip]?.k==='worksheetfunction'){i+=skip+1;need('.');const name=next().k;if(!Object.hasOwn(aggregates,name))bad(r,t[i-1]);need('(');if(!isCell())bad(r,t[i]);const {sheet,refs}=cell(true);need(')');return {op:'aggregate',name,sheet,refs}}
    if(peek()==='rows'&&t[i+1]?.k==='.'&&t[i+2]?.k==='count'){i+=3;return num(1048576)}
    const d=proc(x);if(d?.kind==='function'&&!(d.id===p.id&&t[i+1]?.k!=='(')){i++;return call(d)}
    const e=location();if(slots.get(e.name).collection){need('.');need('count');e.op='count'}return e
@@ -187,6 +197,9 @@ export function simulate({modules,id,snapshot,pauseAt}){
    const result=invoke(u,passed,depth+1);current=here;return result
   }
   function apply(name,[v,...rest]){
+   if(name==='iif')return truth(v)?rest[0]:rest[1]
+   if(name==='isempty')return val('Boolean',v.type==='Empty')
+   if(name==='isnumeric'){if(v.type==='String'||v.type==='Error'||v.type==='Date')throw Error('Unsupported argument to '+name);return val('Boolean',v.type!=='Null')}
    if(name==='instr'||name==='replace'){
     const all=[v,...rest],start=name==='instr'&&all.length===3?all.shift().value:1
     const [s,find,to]=all.map(x=>{if(x.type!=='String'&&x.type!=='Empty')throw Error('Unsupported argument to '+name);return String(x.value??'')})
@@ -210,6 +223,7 @@ export function simulate({modules,id,snapshot,pauseAt}){
   function member(e,v){const at=frame.get(e.name).values[0];if(!at)throw Error('Unsupported unset range');return cell({...at,offset:e.offset},v)}
   function lastRow(e){const name=e.sheet??book.active,cells=book.sheets.get(name);if(!cells)throw Error('Unknown sheet '+name);const column=address(1,read(e.col).value).slice(0,-1);let last=1;for(const [ref,v] of cells){const [,c,n]=/([A-Z]+)(\d+)/.exec(ref);if(c===column&&(v.type!=='Empty'||v.formula!=null))last=Math.max(last,+n)}return num(last)}
   function read(e){
+   if(e.op==='aggregate'){const values=e.refs.map(ref=>book.cell(e.sheet,ref,undefined,current));if(values.some(x=>x.type==='Error'))throw Error('Unsupported error value in '+e.name);return num(aggregates[e.name](values))}
    if(e.op==='member')return member(e)
    if(e.op==='lastrow')return lastRow(e)
    if(e.op==='fn')return apply(e.name,e.args.map(read))

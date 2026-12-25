@@ -18,5 +18,12 @@ try{
  const [download]=await Promise.all([page.waitForEvent('download'),page.click('#savetest:not([disabled])')])
  await page.setInputFiles('#testfile',await download.path())
  await page.waitForSelector('#result h2:has-text("Test Passed")')
+ await page.click('#open')
+ await page.waitForSelector('.filepick')
+ const native=await page.evaluate(()=>document.querySelectorAll('select:not([hidden]),input[type=file]:not([hidden])').length)
+ if(native)throw Error('Native controls visible: '+native)
+ await page.keyboard.press('Escape')
+ await page.hover('#info')
+ await page.waitForSelector('.tip:popover-open')
  if(out.includes('FAIL ')||errors.length)throw Error(errors.join('\n')||'Tests failed')
 }finally{await browser.close();server.close()}

@@ -88,7 +88,7 @@ function compile(modules,id,a=analyze(modules),graph=new Map){
   joined=[];first=null
  }
  if(joined.length)bad(first)
- const withs=[],host=['worksheets','sheets','activesheet','thisworkbook','range','cells']
+ const withs=[],host=['worksheets','sheets','activesheet','thisworkbook','range','cells','font','interior']
  const spans=a.procs.filter(x=>x.mi===p.mi),used=new Set(statements.flatMap(x=>x.t.map(y=>y.k)))
  for(const r of [...rows].reverse()){const at=r.t.findIndex(x=>x.k==='const');if(at<0||at>1||spans.some(x=>r.line>=x.line&&r.line<=(x.end??x.line))||!r.t.some((x,j)=>r.t[j+1]?.k!=='.'&&x.type==='id'&&used.has(x.k)))continue;statements.unshift({mi:p.mi,line:r.line,t:r.t.slice(at).map(x=>({...x,line:r.line}))})}
  for(const r of [...rows].reverse()){if(!['dim','private','public'].includes(r.t[0]?.k)||r.t[1]?.type!=='id'||spans.some(x=>r.line>=x.line&&r.line<=(x.end??x.line)))continue;statements.unshift(...declarations(r.t.map(x=>({...x,line:r.line}))).filter(t=>used.has(t[1]?.k)).map(t=>({mi:p.mi,line:r.line,t,global:true})))}
@@ -100,7 +100,8 @@ function compile(modules,id,a=analyze(modules),graph=new Map){
  for(const r of statements){
   if(r.t[0].k==='label'){if(stack.length||labels.has(r.t[0].name))bad(r,r.t[0]);labels.set(r.t[0].name,code.length);continue}
   const t=r.t.flatMap((x,j)=>{const y=r.t[j-1];return x.k==='.'&&(!y||y.line!==x.line||y.col+y.text.length<x.col||y.k==='(')?[...(withs.at(-1)??bad(r,x)).map(z=>({...z,col:x.col,line:x.line})),x]:[x]});let multi=0
-  if(t[0].k==='application'&&t[1]?.k==='.'&&['screenupdating','enableevents','displayalerts'].includes(t[2]?.k)&&t[3]?.k==='='&&['true','false'].includes(t[4]?.k)&&t.length===5)continue
+  if(t[0].k==='application'&&t[1]?.k==='.'&&['screenupdating','enableevents','displayalerts','calculation','statusbar','cutcopymode'].includes(t[2]?.k)&&t[3]?.k==='='&&t.length===5&&(['true','false'].includes(t[4].k)||/^xl[a-z]+$/.test(t[4].k)||t[4].text.startsWith('"')))continue
+  if(t.length===1&&t[0].k==='doevents')continue
   if(t[0].k==='with'){const prefix=t.slice(1);if(!host.includes(prefix[0]?.k)&&slots.get(prefix[0]?.k)?.kind!=='sheet'||prefix.some(z=>z.type==='id'&&!host.includes(z.k)&&slots.get(z.k)?.kind!=='sheet'))bad(r,t[0]);withs.push(prefix);continue}
   if(t[0].k==='end'&&t[1]?.k==='with'&&t.length===2){if(!withs.pop())bad(r,t[0]);continue}
   let i=0;const peek=()=>t[i]?.k,take=k=>peek()===k?(i++,true):false,need=k=>{if(!take(k))bad(r,t[i])},next=()=>t[i++]||bad(r),literal=()=>{const x=next();if(x.type!=='string')bad(r,x);return x.text.slice(1,-1).replaceAll('""','"')}
@@ -117,6 +118,9 @@ function compile(modules,id,a=analyze(modules),graph=new Map){
    return {op:'call',u,args}
   }
   const shift=()=>{if(peek()!=='.'||t[i+1]?.k!=='offset')return null;i+=2;need('(');const down=expr();need(',');const across=expr();need(')');return [down,across]}
+  const isDict=()=>slots.get(peek())?.kind==='dict'
+  function entry(){const name=next().k;if(take('('))return keyed(name);need('.');const word=next()?.k;if(word==='count')return {op:'dictcount',name};if(word!=='item'&&word!=='exists')bad(r,t[i-1]);need('(');const node=keyed(name);return word==='exists'?{...node,op:'exists'}:node}
+  function keyed(name){const key=expr();need(')');return {op:'entry',name,key}}
   const isMember=()=>slots.get(peek())?.kind==='range'
   function member(){const name=next().k,offset=shift();need('.');if(['row','column','address'].includes(peek()))return {op:'meta',name,offset,what:next().k};need('value');return {op:'member',name,offset}}
   function location(){
@@ -160,6 +164,7 @@ function compile(modules,id,a=analyze(modules),graph=new Map){
    if(peek()==='join'&&t[i+1]?.k==='('&&t[i].def==null){i+=2;const name=next()?.k;if(!slots.get(name)?.array)bad(r,t[0]);const sep=take(',')?expr():str(' ');need(')');return {op:'join',name,sep}}
    const lead=slots.get(peek())?.kind==='sheet'||peek()==='activesheet'?2:(peek()==='worksheets'||peek()==='sheets')&&t[i+3]?.k===')'?5:0,axis=t[i+lead]?.k
    if((axis==='rows'||axis==='columns')&&t[i+lead+1]?.k==='.'&&t[i+lead+2]?.k==='count'){i+=lead+3;return num(axis==='rows'?1048576:16384)}
+   if(isDict())return entry()
    if(isCell())return cell()
    if(isMember())return member()
    if((peek()==='ubound'||peek()==='lbound')&&t[i+1]?.k==='('&&t[i].def==null){const upper=next().k==='ubound';need('(');const name=next()?.k;if(!slots.get(name)?.array)bad(r,t[0]);need(')');return {op:'bound',name,upper}}
@@ -179,17 +184,30 @@ function compile(modules,id,a=analyze(modules),graph=new Map){
    const e=location();if(slots.get(e.name).collection){need('.');need('count');e.op='count'}return e
   }
   function expr(min=1){let left=atom();while(true){const prec=({or:1,and:2,'=':4,'<>':4,'<':4,'>':4,'<=':4,'>=':4,like:4,'&':5,'+':6,'-':6,mod:7,'\\':8,'*':9,'/':9,'^':11})[peek()]??0;if(prec<min)return left;left={op:next().k,left,right:expr(prec+1)}}}
-  if(peek()==='dim'&&t[2]?.k==='as'&&['range','worksheet'].includes(t[3]?.k)&&t.length===4){if(slots.has(t[1].k))bad(r,t[1]);slots.set(t[1].k,{id:t[1].def,global:r.global,kind:t[3].k==='range'?'range':'sheet',lo:0,values:[null]});i=4}
+  function literalToken(x){return /^\d/.test(x.k)||x.text.startsWith('"')||['true','false','rgb','(',')',',','-','+'].includes(x.k)||/^(vb|xl)[a-z]+$/.test(x.k)}
+  function formatting(){
+   if(![...host,'columns','rows'].includes(t[0].k)&&slots.get(t[0].k)?.kind!=='range')return false
+   let depth=0,equals=-1,property=false
+   for(const [j,x] of t.entries()){if(x.k==='(')depth++;else if(x.k===')')depth--;else if(!depth&&x.k==='='&&equals<0)equals=j;else if(!depth&&x.k==='.'&&equals<0&&['font','interior','borders','numberformat','columnwidth','rowheight','horizontalalignment','verticalalignment','wraptext'].includes(t[j+1]?.k))property=true}
+   const target=equals<0?t:t.slice(0,equals);if(target.some(x=>['sub','function'].includes(a.defs[x.def]?.kind)))return false
+   if(equals>=0)return property&&equals+1<t.length&&t.slice(equals+1).every(literalToken)
+   return t.at(-2)?.k==='.'&&['autofit','clearformats'].includes(t.at(-1).k)
+  }
+  if(formatting()){i=t.length;emit('skip',{})}
+  else if(peek()==='dim'&&t[2]?.k==='as'&&['range','worksheet','object'].includes(t[3]?.k)&&t.length===4){if(slots.has(t[1].k))bad(r,t[1]);slots.set(t[1].k,{id:t[1].def,global:r.global,kind:{range:'range',worksheet:'sheet',object:'dict'}[t[3].k],lo:0,values:[null]});i=4}
   else if(peek()==='for'&&t[1]?.k==='each'){i+=2;const name=next().k,slot=slots.get(name);need('in');let source
    if(slot?.kind==='sheet'&&['worksheets','sheets'].includes(peek())&&i+1===t.length){i++;source={all:true}}
    else if(slot?.kind==='range'&&isCell())source={range:cell(true)}
+   else if(slots.get(peek())?.kind==='dict'&&t[i+2]?.k==='keys'){if(slot?.kind!=='variant'||slot.array)bad(r,t[0]);source={dict:next().k};i+=2}
    else{const array=next()?.k;if(slot?.kind!=='variant'||slot.array||!slots.get(array)?.array)bad(r,t[0]);source={array}}
    stack.push(code.length);emit('each',{dest:{op:'local',name},...source})}
-  else if(take('set')){const x=next(),slot=slots.get(x?.k);if(withs.length||!slot||slot.id!==x.def||!['range','sheet'].includes(slot.kind))bad(r,t[0]);need('=')
-   if(slot.kind==='range'){if(!isCell())bad(r,t[i]);emit('setrange',{name:x.k,range:cell(true)})}
+  else if(take('set')){const x=next(),slot=slots.get(x?.k);if(withs.length||!slot||slot.id!==x.def||!['range','sheet','dict'].includes(slot.kind))bad(r,t[0]);need('=')
+   if(slot.kind==='dict'){need('createobject');need('(');if(literal().toLowerCase()!=='scripting.dictionary')bad(r,t[0]);need(')');emit('newdict',{name:x.k})}
+   else if(slot.kind==='range'){if(!isCell())bad(r,t[i]);emit('setrange',{name:x.k,range:cell(true)})}
    else emit('setsheet',{name:x.k,sheet:sheetSource()})}
   else if(slots.get(peek())?.dynamic&&t[i+1]?.k==='='&&t[i+2]?.k==='split'){const x=next();i+=2;if(!['string','variant'].includes(slots.get(x.k).kind))bad(r,x);need('(');const text=expr();need(',');const sep=expr();need(')');emit('split',{name:x.k,text,sep})}
   else if(qualified()){const d=qualified();i+=3;emit('call',{value:call(d,true)})}
+  else if(isDict()&&t[1]?.k==='.'&&['add','remove','removeall'].includes(t[2]?.k)){const name=next().k;i++;const what=next().k;let key,value;if(what!=='removeall')key=expr();if(what==='add'){need(',');value=expr()}emit('dictop',{name,what,key,value})}
   else if(take('call')){let d=qualified();if(d)i+=3;else d=proc(next());if(!d)bad(r,t[1]);emit('call',{value:call(d)})}
   else if(proc(t[0])&&t[1]?.k!=='='){const d=proc(next());emit('call',{value:call(d,true)})}
   else if(take('exit')){const word=peek();if(word==='for'||word==='do'){i++;const loop=stack.findLast(x=>word==='for'?typeof x==='number':x.loop==='do');if(loop==null)bad(r,t[0]);emit('jump');(word==='for'?code[loop].exits??=[]:loop.exits).push(code.length-1)}else{need(p.kind);emit('exit')}}
@@ -214,14 +232,14 @@ function compile(modules,id,a=analyze(modules),graph=new Map){
    if(take('else')){block.other=true;block.test=null}else{const sel={op:'selected',at:block.at},test=(op,right)=>({op,left:sel,right});let value=null;do{let one;if(take('is')){const op=next().k;if(!['=','<>','<','>','<=','>='].includes(op))bad(r,t[i-1]);one=test(op,expr())}else{const low=expr();one=take('to')?{op:'and',left:test('>=',low),right:test('<=',expr())}:test('=',low)}value=value?{op:'or',left:value,right:one}:one}while(take(','));emit('if',{value});block.test=code.length-1}}
   else if(peek()==='end'&&t[1]?.k==='select'){i+=2;const block=stack.pop();if(block?.loop!=='select')bad(r,t[0]);if(block.test!=null)code[block.test].else=code.length;for(const j of block.exits)code[j].to=code.length}
   else if(take('const')){do{const name=next();if(name?.type!=='id'||slots.has(name.k))bad(r,name);const kind=take('as')?next().k:'variant';if(!defaults.has(kind))bad(r,name);need('=');const value=expr();if(!value.type)bad(r,name);slots.set(name.k,{id:name.def,kind,lo:0,values:[defaults.get(kind)],const:true});emit('assign',{dest:{op:'local',name:name.k},value})}while(take(','))}
-  else if(peek()==='msgbox'&&t[0].def==null&&!slots.has('msgbox')){i++;emit('print',{value:expr()})}
+  else if(peek()==='msgbox'&&t[0].def==null&&!slots.has('msgbox')){i++;emit('print',{value:expr()});if(take(','))while(i<t.length&&literalToken(t[i]))i++}
   else if(take('if')){const value=expr();need('then');emit('if',{value});stack.push({test:code.length-1,exits:[]})}
   else if(peek()==='elseif'||peek()==='else'){const block=stack.at(-1),word=next().k;if(typeof block!=='object'||block.loop||block.test==null)bad(r,t[0]);emit('jump');block.exits.push(code.length-1);code[block.test].else=code.length;if(word==='else')block.test=null;else{const value=expr();need('then');emit('if',{value});block.test=code.length-1}}
   else if(peek()==='end'&&t[1]?.k==='if'){i+=2;const block=stack.pop();if(typeof block!=='object'||block.loop)bad(r,t[0]);if(block.test!=null)code[block.test].else=code.length;for(const j of block.exits)code[j].to=code.length}
   else if(slots.get(peek())?.collection){const dest=location();need('.');need('add');emit('add',{dest,value:expr()})}
-  else{const dest=isCell()?cell():isMember()?member():location()
+  else{const dest=isDict()?entry():isCell()?cell():isMember()?member():location()
    if(dest.clear){if(multi!==(dest.refs?1:0))bad(r);emit('clear',{dest})}
-   else{if(slots.get(dest.name)?.const||dest.op==='lastrow'||dest.op==='meta'||dest.op==='extent')bad(r,t[0]);need('=');const value=expr();if(multi!==(dest.refs?1:0)+(dest.refs&&value.refs?1:0)||value.clear||value.refs&&value.shape!==dest.shape)bad(r,t[0]);emit('assign',{dest,value})}}
+   else{if(slots.get(dest.name)?.const||dest.op==='lastrow'||dest.op==='meta'||dest.op==='extent'||dest.op==='exists'||dest.op==='dictcount')bad(r,t[0]);need('=');const value=expr();if(multi!==(dest.refs?1:0)+(dest.refs&&value.refs?1:0)||value.clear||value.refs&&value.shape!==dest.shape)bad(r,t[0]);emit('assign',{dest,value})}}
   if(i!==t.length)bad(r,t[i])
   if(stack.at(-1)?.loop==='select'&&!stack.at(-1).seen&&t[0].k!=='select')bad(r,t[0])
   if(multi&&!['assign','clear'].includes(code.at(-1)?.op))bad(r,t[0])
@@ -247,6 +265,7 @@ export function preflight({modules,id}){
 export function simulate({modules,id,snapshot,pauseAt}){
  const root=compile(modules,id),book=new VirtualBook(snapshot),output=[]
  let steps=0,used=0,err=0,current
+ const skipped=[]
  const globals=new Map
  function account(v){used+=32+(typeof v.value==='string'?v.value.length*2:0);if(used>16777216)throw Error('Memory budget');return v}
  function truth(v){if(v.type==='Null'||v.type==='Empty')return false;if(typeof v.value!=='number'&&typeof v.value!=='boolean'||v.type==='Error')fault(13);return !!v.value}
@@ -356,7 +375,13 @@ export function simulate({modules,id,snapshot,pauseAt}){
    const sum=e.sum?load(e.sum):area;if(sum.h!==area.h||sum.w!==area.w)throw Error('Unsupported SumIf shape')
    return num(numbers(sum.all().filter((_,k)=>hits[k])).reduce((a,b)=>a+b,0))
   }
+  function table(name){const map=frame.get(name).values[0];if(!map)fault(91);return map}
+  function keyOf(v){if(!['string','number','boolean'].includes(typeof v.value)&&v.type!=='Empty'||v.type==='Date'||v.type==='Error')throw Error('Unsupported Dictionary key');return typeof v.value+':'+v.value}
+  function entryAccess(e,v){const map=table(e.name),key=account(read(e.key)),id=keyOf(key);if(v||!map.has(id)){if(map.size>10000)throw Error('Memory budget');map.set(id,{key,value:v??empty})}return map.get(id).value}
   function read(e){
+   if(e.op==='entry')return entryAccess(e)
+   if(e.op==='exists')return val('Boolean',table(e.name).has(keyOf(read(e.key))))
+   if(e.op==='dictcount')return num(table(e.name).size)
    if(e.op==='lookup')return lookup(e)
    if(e.op==='aggregate'){const range=resolve(e.range),values=(range.refs??[range.ref]).map(ref=>book.cell(range.sheet,ref,undefined,current));if(values.some(x=>x.type==='Error'))throw Error('Unsupported error value in '+e.name);return num(aggregates[e.name](values))}
    if(e.op==='member')return member(e)
@@ -399,20 +424,23 @@ export function simulate({modules,id,snapshot,pauseAt}){
     if(c.op==='exit'){err=0;break}
     if(c.op==='call')call(c.value)
     if(c.op==='split'){const text=read(c.text),sep=read(c.sep);if(text.type!=='String'||sep.type!=='String'||!text.value)throw Error('Unsupported Split argument');const s=frame.get(c.name),parts=sep.value?text.value.split(sep.value):[text.value];if(parts.length>4097)throw Error('Memory budget');s.values=parts.map(x=>account(str(x)));s.lo=0}
+    if(c.op==='newdict')frame.get(c.name).values[0]=new Map
+    if(c.op==='dictop'){const map=table(c.name);if(c.what==='removeall')map.clear();else{const key=account(read(c.key)),id=keyOf(key);if(c.what==='add'){if(map.has(id))fault(457);if(map.size>10000)throw Error('Memory budget');map.set(id,{key,value:account(read(c.value))})}else if(!map.delete(id))fault(32811)}}
+    if(c.op==='skip')skipped.push(c.span)
     if(c.op==='setsheet')frame.get(c.name).values[0]=sheetNamed(c.sheet)
     if(c.op==='setrange')frame.get(c.name).values[0]=single(c.range)
     if(c.op==='handler'){resume=c.resume;handler=c.to??null;active=false;err=0}
     if(c.op==='resume'){if(!active)throw Error('Unsupported Resume without an error');active=false;err=0;if(c.to!=null)pc=c.to-1;else{if(['for','next','if','select'].includes(code[failed].op))throw Error('Unsupported Resume into a block test');pc=c.next?failed:failed-1}}
     if(c.op==='redim'){const s=frame.get(c.name);if(!s.dynamic)throw Error('Unsupported ReDim of a fixed array');const lo=read(c.lo).value,hi=read(c.hi).value,size=hi-lo+1;if(!Number.isInteger(lo)||!Number.isInteger(hi)||size<1||size>4097)fault(9);if(c.preserve&&s.values.length&&lo!==s.lo)fault(9);used+=32*size;if(used>16777216)throw Error('Memory budget');s.values=Array.from({length:size},(_,k)=>(c.preserve&&s.values[k])||defaults.get(s.kind));s.lo=lo}
     if(c.op==='clear'){const dest=resolve(c.dest);for(const ref of dest.refs??[dest.ref])cell({...dest,ref,refs:null},account({...empty}))}
-    if(c.op==='assign'){const dest=resolve(c.dest),value=resolve(c.value),refs=dest.refs;if(value.refs&&(!refs||value.shape!==dest.shape))throw Error('Unsupported range shape');if(refs){const all=value.refs?value.refs.map(ref=>account(cell({...value,ref,refs:null}))):null,one=all?null:account(read(value));refs.forEach((ref,k)=>cell({...dest,ref,refs:null},all?all[k]:account({...one})))}else{const v=account(read(value));({cell,member}[dest.op]??local)(dest,v)}}
+    if(c.op==='assign'){const dest=resolve(c.dest),value=resolve(c.value),refs=dest.refs;if(value.refs&&(!refs||value.shape!==dest.shape))throw Error('Unsupported range shape');if(refs){const all=value.refs?value.refs.map(ref=>account(cell({...value,ref,refs:null}))):null,one=all?null:account(read(value));refs.forEach((ref,k)=>cell({...dest,ref,refs:null},all?all[k]:account({...one})))}else{const v=account(read(value));({cell,member,entry:entryAccess}[dest.op]??local)(dest,v)}}
     if(c.op==='if'&&truth(read(c.value))===!!c.until)pc=c.else-1
     if(c.op==='jump')pc=c.to-1
     if(c.op==='add')frame.get(c.dest.name).values.push(account(read(c.value)))
     if(c.op==='print')output.push(account(read(c.value)))
     if(c.op==='for'){const start=read(c.start),max=read(c.limit).value;if(!Number.isInteger(max))throw Error('Unsupported For limit');const step=read(c.step).value;if(!Number.isInteger(step))throw Error('Unsupported For step');limits[pc]={max,step};const v=local(c.dest,start).value;if(step<0?v<max:v>max)pc=c.end}
     if(c.op==='select')limits[pc]=account(read(c.value))
-    if(c.op==='each'){let items;if(c.all)items=[...book.sheets.keys()];else if(c.array)items=frame.get(c.array).values.slice();else{const range=resolve(c.range);items=(range.refs??[range.ref]).map(ref=>({sheet:range.sheet,ref}))}limits[pc]={k:0,items};if(items.length)set(c,items[0]);else pc=c.end}
+    if(c.op==='each'){let items;if(c.all)items=[...book.sheets.keys()];else if(c.dict)items=[...table(c.dict).values()].map(x=>x.key);else if(c.array)items=frame.get(c.array).values.slice();else{const range=resolve(c.range);items=(range.refs??[range.ref]).map(ref=>({sheet:range.sheet,ref}))}limits[pc]={k:0,items};if(items.length)set(c,items[0]);else pc=c.end}
     if(c.op==='next'&&code[c.begin].op==='each'){const f=code[c.begin],state=limits[c.begin],k=++state.k;if(k<state.items.length){set(f,state.items[k]);pc=c.begin}}
     else if(c.op==='next'){const f=code[c.begin];const {max,step}=limits[c.begin],v=local(f.dest,num(local(f.dest).value+step)).value;if(step<0?v>=max:v<=max)pc=c.begin}
    }catch(e){
@@ -427,5 +455,5 @@ export function simulate({modules,id,snapshot,pauseAt}){
   return p.kind==='function'?frame.get(p.k).values[0]:empty
  }
  try{invoke(root,[],0)}catch(e){if(e.pause)return e.pause;throw e}
- return {status:'Complete',steps,output,err,diff:book.diff(),history:book.history}
+ return {status:'Complete',skipped,steps,output,err,diff:book.diff(),history:book.history}
 }

@@ -89,5 +89,6 @@ await test('string order, Like, StrComp and Format',async()=>await printed('Sub 
 await test('Resize and range counts',async()=>await printed('Sub Main()\nDim n As Long\nn = 3\nRange("B2").Resize(n, 2).Value = 1\nDebug.Print WorksheetFunction.Sum(Range("B2").Resize(n, 2)) & Range("A1:C4").Rows.Count & Range("A1:C4").Columns.Count & Range("A1:C4").Count\nEnd Sub')==='64312')
 await test('Empty, Boolean and string operands follow VBA',async()=>await printed('Sub Main()\nDim b As Boolean\nDebug.Print (Range("Z9").Value + 1) & ("a" + "b") & (True + 2) & b & (0.1 + 0.2) & "|"\nEnd Sub')==='1ab1False0.3|')
 await test('numeric string arithmetic refuses instead of erroring',async()=>{try{await printed('Sub Main()\nOn Error Resume Next\nDebug.Print "5" + 1\nEnd Sub')}catch(e){return String(e).includes('numeric string')}})
+await test('assignment converts like VBA',async()=>await printed('Sub Main()\nDim n As Long\nDim s As String\nDim b As Boolean\nn = Range("Z9").Value\ns = 2.5\nb = 3\nDebug.Print n & "|" & s & "|" & b\nn = 2.5\ns = n\nn = 3.5\nDebug.Print s & n\nEnd Sub')==='0|2.5|True,24')
 log('Finished')
 results.dataset.finished='true'

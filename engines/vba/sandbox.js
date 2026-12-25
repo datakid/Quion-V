@@ -3,13 +3,25 @@ import {empty,normalize,address,VirtualBook} from './workbook.js'
 const val=(type,value)=>({type,value}),num=n=>val('Double',n),str=s=>val('String',s)
 const defaults=new Map([['variant',empty],['long',val('Long',0)],['integer',val('Integer',0)],['double',num(0)],['boolean',val('Boolean',false)],['string',str('')]])
 const fault=number=>{throw Object.assign(Error('VBA error '+number),{number})}
+function text(v){
+ if(v.type==='Date'||v.type==='Error')throw Error('Unsupported '+v.type+' to text')
+ if(v.value==null)return ''
+ if(typeof v.value==='boolean')return v.value?'True':'False'
+ if(typeof v.value!=='number')return String(v.value)
+ const size=Math.abs(v.value);if(size&&(size>=1e15||size<1e-4))throw Error('Unsupported number formatting')
+ return String(Number(v.value.toPrecision(15)))
+}
 function cast(kind,v){
  if(kind==='variant'||kind===v.type.toLowerCase())return v
- if(!['double','integer','long'].includes(kind)||typeof v.value!=='number'||v.type==='Error')fault(13)
- if(kind!=='double'&&!Number.isInteger(v.value))throw Error('Unsupported fractional conversion')
- const max=kind==='integer'?32768:kind==='long'?2147483648:Infinity
- if(v.value>=max||v.value< -max)fault(6)
- return val(defaults.get(kind).type,v.value)
+ if(v.type==='Null')fault(94)
+ if(v.type==='Error')fault(13)
+ if(v.type==='Date')throw Error('Unsupported Date conversion')
+ if(kind==='string')return str(text(v))
+ if(kind==='boolean'){if(v.type==='Empty')return val('Boolean',false);if(typeof v.value==='number')return val('Boolean',v.value!==0);throw Error('Unsupported Boolean conversion')}
+ let n=v.type==='Empty'?0:typeof v.value==='boolean'?v.value?-1:0:v.value
+ if(typeof n==='string'){if(/^-?\d+$/.test(n))n=Number(n);else if(n.trim()&&!Number.isNaN(Number(n.replaceAll(',',''))))throw Error('Unsupported numeric string conversion');else fault(13)}
+ if(kind!=='double'){n=bank(n)||0;const max=kind==='integer'?32768:2147483648;if(n>=max||n< -max)fault(6)}
+ return val(defaults.get(kind).type,n)
 }
 const functions={len:[1,1],ucase:[1,1],lcase:[1,1],trim:[1,1],left:[2,2],right:[2,2],mid:[2,3],cstr:[1,1],clng:[1,1],cint:[1,1],cdbl:[1,1],round:[1,1],sqr:[1,1],iif:[3,3],isempty:[1,1],isnumeric:[1,1],instr:[2,3],replace:[3,3],strcomp:[2,2],format:[2,2],chr:[1,1],asc:[1,1],space:[1,1],strreverse:[1,1],abs:[1,1],int:[1,1],fix:[1,1]}
 const constants={vbcrlf:'\r\n',vbnewline:'\r\n',vblf:'\n',vbtab:'\t',vbnullstring:''}
@@ -222,14 +234,6 @@ export function simulate({modules,id,snapshot,pauseAt}){
   const p=String(b.value??'');if(p.length>256||p.split('*').length>9)throw Error('Unsupported Like pattern')
   const source=p.replace(/\[(!?)([^\]]*)\]|\[|\*+|\?|#|[^*?#\[]/g,(m,not,set)=>{if(m==='[')fault(93);if(set!==undefined)return set?'['+(not?'^':'')+set.replace(/[\\^]/g,'\\$&')+']':not?'!':'';return m[0]==='*'?'[\\s\\S]*':m==='?'?'[\\s\\S]':m==='#'?'[0-9]':m.replace(/[.+^${}()|\]\\]/g,'\\$&')})
   return new RegExp('^(?:'+source+')$').test(String(a.value??''))
- }
- function text(v){
-  if(v.type==='Date'||v.type==='Error')throw Error('Unsupported '+v.type+' to text')
-  if(v.value==null)return ''
-  if(typeof v.value==='boolean')return v.value?'True':'False'
-  if(typeof v.value!=='number')return String(v.value)
-  const size=Math.abs(v.value);if(size&&(size>=1e15||size<1e-4))throw Error('Unsupported number formatting')
-  return String(Number(v.value.toPrecision(15)))
  }
  function number(v){
   if(v.type==='Empty')return 0

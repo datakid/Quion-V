@@ -25,7 +25,15 @@ Never inspect locked or unverified projects. Ask for authorized unlocked standal
 
 ## Branch feat/sandbox-if-and-ci
 
-Adds CI (`scripts/test.mjs`), block If, And/Or/Not, Sub and Function calls, loops, line continuations, colon statements, block range writes and the test bench. README lists current limits. The rows below predate this branch. Native Excel comparison is still outstanding.
+Work on this branch, not main. VBA only, no M or DAX. No code comments. No native browser controls: style everything with the app CSS. Keep the kit and vendor files unchanged. Commit in large batches, run `node scripts/test.mjs` before each push and keep CI green. README lists what the sandbox supports and where it differs from Excel. The rows below predate this branch.
+
+Next, in order, without stopping between items:
+
+1. Split `engines/vba/sandbox.js` into parser, runtime and library modules. It has grown dense and hard to review.
+2. Raise Integer and Long overflow inside expressions.
+3. Add user-defined Type, Range.Find with explicit LookAt, Range.Sort, row insert and fixed-input date functions. Refuse anything whose Excel behavior cannot be matched.
+4. Add watches and breakpoints.
+5. Compare against native Excel once the owner supplies macros and their outputs.
 
 ## Remaining gates, in order
 

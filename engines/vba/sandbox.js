@@ -125,7 +125,7 @@ function compile(modules,id,a=analyze(modules),graph=new Map){
    let sheetVar;const book=take('thisworkbook');if(book)need('.')
    if(take('worksheets')||take('sheets')){need('(');sheet=literal();need(')');need('.')}else if(book)bad(r,t[0]);else if(take('activesheet'))need('.');else if(slots.get(peek())?.kind==='sheet'){sheetVar=next().k;need('.')}
    let refs,shape,dyn;if(take('range')){need('(');const save=i,pair=()=>{need('(');const down=expr();need(',');const across=expr();need(')');return [down,across]};if(take('cells')){const from=pair();if(take(',')){need('cells');dyn={op:'corners',from,to:pair()}}else i=save}if(!dyn){const arg=t[i],e=expr();if(e.type==='String'){try{({ref,refs,shape}=block(e.value))}catch{bad(r,arg)}}else dyn=e}}else{need('cells');need('(');row=expr();need(',');col=expr()}
-   need(')');if(bare){if(!ref&&!dyn)bad(r,t[0]);let resize;if(peek()==='.'&&t[i+1]?.k==='resize'){if(refs)bad(r,t[i]);i+=2;need('(');const h=expr();need(',');const w=expr();need(')');resize=[h,w]}return {sheet,sheetVar,refs:dyn||resize?null:refs??[ref],ref,row,col,dyn,resize}}
+   need(')');if(bare){if(!ref&&!dyn)bad(r,t[0]);let resize;if(peek()==='.'&&t[i+1]?.k==='resize'){if(refs)bad(r,t[i]);i+=2;need('(');const h=expr();need(',');const w=expr();need(')');resize=[h,w]}return {sheet,sheetVar,refs:dyn||resize?null:refs??[ref],ref,row,col,shape,dyn,resize}}
    if(!ref&&!dyn&&peek()==='.'&&t[i+1]?.k==='end'){if(row.value!==1048576)bad(r,t[i]);i+=2;need('(');need('xlup');need(')');need('.');need('row');return {op:'lastrow',sheet,sheetVar,col}}
    const offset=shift();if(offset&&refs)bad(r,t[0]);let resize
    if(peek()==='.'&&t[i+1]?.k==='resize'){if(refs)bad(r,t[i]);i+=2;need('(');const h=expr();need(',');const w=expr();need(')');resize=[h,w]}
@@ -154,7 +154,14 @@ function compile(modules,id,a=analyze(modules),graph=new Map){
    if((peek()==='ubound'||peek()==='lbound')&&t[i+1]?.k==='('&&t[i].def==null){const upper=next().k==='ubound';need('(');const name=next()?.k;if(!slots.get(name)?.array)bad(r,t[0]);need(')');return {op:'bound',name,upper}}
    if(Object.hasOwn(constants,peek())&&t[i].def==null&&!slots.has(peek()))return str(constants[next().k])
    const skip=peek()==='application'&&t[i+1]?.k==='.'?2:0
-   if(t[i+skip]?.k==='worksheetfunction'){i+=skip+1;need('.');const name=next().k;if(!Object.hasOwn(aggregates,name))bad(r,t[i-1]);need('(');if(!isCell())bad(r,t[i]);const range=cell(true);need(')');return {op:'aggregate',name,range}}
+   if(t[i+skip]?.k==='worksheetfunction'){i+=skip+1;need('.');const name=next().k
+    if(['match','vlookup','countif','sumif'].includes(name)){
+     const area=()=>{if(!isCell())bad(r,t[i]);return cell(true)},exact=()=>{need(',');const mode=next()?.k;if(mode!=='0'&&mode!=='false')bad(r,t[0])},node={op:'lookup',name};need('(')
+     if(name==='match'||name==='vlookup'){node.key=expr();need(',');node.range=area();if(name==='vlookup'){need(',');node.column=expr()}exact()}
+     else{node.range=area();need(',');node.key=expr();if(name==='sumif'&&take(','))node.sum=area()}
+     need(')');return node
+    }
+    if(!Object.hasOwn(aggregates,name))bad(r,t[i-1]);need('(');if(!isCell())bad(r,t[i]);const range=cell(true);need(')');return {op:'aggregate',name,range}}
    if(peek()==='rows'&&t[i+1]?.k==='.'&&t[i+2]?.k==='count'){i+=3;return num(1048576)}
    const other=qualified();if(other){if(other.kind!=='function')bad(r,x);i+=3;return call(other)}
    const d=proc(x);if(d?.kind==='function'&&!(d.id===p.id&&t[i+1]?.k!=='(')){i++;return call(d)}
@@ -313,7 +320,22 @@ export function simulate({modules,id,snapshot,pauseAt}){
   const set=(c,item)=>frame.get(c.dest.name).values[0]=c.array?cast('variant',item):item
   function member(e,v){const at=frame.get(e.name).values[0];if(!at)throw Error('Unsupported unset range');return cell({...at,offset:e.offset},v)}
   function lastRow(e){e=resolve(e);const name=e.sheet??book.active,cells=book.sheets.get(name);if(!cells)throw Error('Unknown sheet '+name);const column=address(1,read(e.col).value).slice(0,-1);let last=1;for(const [ref,v] of cells){const [,c,n]=/([A-Z]+)(\d+)/.exec(ref);if(c===column&&(v.type!=='Empty'||v.formula!=null))last=Math.max(last,+n)}return num(last)}
+  function lookup(e){
+   const load=source=>{const found=resolve(source),[h,w]=found.shape?.split('x').map(Number)??[1,1],refs=found.refs??[found.ref];return {h,w,all:()=>refs.map(ref=>book.cell(found.sheet,ref,undefined,current)),get:k=>book.cell(found.sheet,refs[k],undefined,current)}}
+   const key=read(e.key),area=load(e.range),text=typeof key.value==='string'
+   if(text&&/[*?~]/.test(key.value))throw Error('Unsupported wildcard lookup')
+   const same=v=>v.type!=='Empty'&&typeof v.value===typeof key.value&&(text?v.value.toLowerCase()===key.value.toLowerCase():v.value===key.value)
+   if(e.name==='match'){if(area.h>1&&area.w>1)fault(1004);const at=area.all().findIndex(same);if(at<0)fault(1004);return num(at+1)}
+   if(e.name==='vlookup'){const column=read(e.column).value;if(!Number.isInteger(column)||column<1||column>area.w)fault(1004);for(let row=0;row<area.h;row++)if(same(area.get(row*area.w)))return area.get(row*area.w+column-1);fault(1004)}
+   const values=area.all()
+   if(text&&(/^[<>=]/.test(key.value)||!Number.isNaN(Number(key.value))))throw Error('Unsupported criteria')
+   if(!text&&values.some(v=>typeof v.value==='string'&&Number(v.value)===key.value))throw Error('Unsupported numeric text in criteria range')
+   const hits=values.map(same);if(e.name==='countif')return num(hits.filter(Boolean).length)
+   const sum=e.sum?load(e.sum):area;if(sum.h!==area.h||sum.w!==area.w)throw Error('Unsupported SumIf shape')
+   return num(numbers(sum.all().filter((_,k)=>hits[k])).reduce((a,b)=>a+b,0))
+  }
   function read(e){
+   if(e.op==='lookup')return lookup(e)
    if(e.op==='aggregate'){const range=resolve(e.range),values=(range.refs??[range.ref]).map(ref=>book.cell(range.sheet,ref,undefined,current));if(values.some(x=>x.type==='Error'))throw Error('Unsupported error value in '+e.name);return num(aggregates[e.name](values))}
    if(e.op==='member')return member(e)
    if(e.op==='printline'){let line='';e.items.forEach((x,k)=>{if(k&&e.seps[k-1]===',')line+=' '.repeat(14-line.length%14);const v=read(x);line+=v.type==='Null'?'Null':typeof v.value==='number'?(v.value<0?'':' ')+text(v)+' ':text(v)});return account(str(line))}

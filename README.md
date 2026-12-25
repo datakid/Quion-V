@@ -39,7 +39,7 @@ Entry is a parameterless standard-module Sub. Unsupported code is refused or sto
 - Flow: If, Select Case, For/Step, For Each, Do, While, Exit, GoTo, On Error, Resume, With.
 - Data: scalars, one-dimension arrays with ReDim, Collection, data-only classes, local and module variables and constants.
 - Workbook: Range, Cells, Offset, Resize, sheet and range variables, block fill, copy and clear, last row, counts.
-- Functions: text (Len, Mid, InStr, Replace, Split, Join, Like, Format and others), numeric conversion and rounding, WorksheetFunction Sum, Min, Max, Count, CountA, Average.
+- Functions: text (Len, Mid, InStr, Replace, Split, Join, Like, Format, Val and others, multi-item Debug.Print), numeric conversion and rounding, WorksheetFunction Sum, Min, Max, Count, CountA, Average.
 - Budgets: 8 s timeout, 100,000 instructions, 8192 declaration units, 16 MiB estimated values.
 
 Known differences from Excel:

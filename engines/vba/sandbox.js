@@ -23,7 +23,7 @@ function cast(kind,v){
  if(kind!=='double'){n=bank(n)||0;const max=kind==='integer'?32768:2147483648;if(n>=max||n< -max)fault(6)}
  return val(defaults.get(kind).type,n)
 }
-const functions={len:[1,1],ucase:[1,1],lcase:[1,1],trim:[1,1],left:[2,2],right:[2,2],mid:[2,3],cstr:[1,1],clng:[1,1],cint:[1,1],cdbl:[1,1],round:[1,1],sqr:[1,1],iif:[3,3],isempty:[1,1],isnumeric:[1,1],instr:[2,3],replace:[3,3],strcomp:[2,2],format:[2,2],chr:[1,1],asc:[1,1],space:[1,1],strreverse:[1,1],abs:[1,1],int:[1,1],fix:[1,1]}
+const functions={len:[1,1],ucase:[1,1],lcase:[1,1],trim:[1,1],left:[2,2],right:[2,2],mid:[2,3],cstr:[1,1],clng:[1,1],cint:[1,1],cdbl:[1,1],round:[1,1],sqr:[1,1],iif:[3,3],isempty:[1,1],isnumeric:[1,1],instr:[2,3],replace:[3,3],val:[1,1],strcomp:[2,2],format:[2,2],chr:[1,1],asc:[1,1],space:[1,1],strreverse:[1,1],abs:[1,1],int:[1,1],fix:[1,1]}
 const constants={vbcrlf:'\r\n',vbnewline:'\r\n',vblf:'\n',vbtab:'\t',vbnullstring:''}
 const numbers=v=>v.filter(x=>typeof x.value==='number').map(x=>x.value)
 const aggregates={sum:v=>numbers(v).reduce((a,b)=>a+b,0),min:v=>numbers(v).length?Math.min(...numbers(v)):0,max:v=>numbers(v).length?Math.max(...numbers(v)):0,count:v=>numbers(v).length,average:v=>{const n=numbers(v);if(!n.length)throw Error('Unsupported Average of no numbers');return n.reduce((a,b)=>a+b,0)/n.length},counta:v=>v.filter(x=>x.type!=='Empty').length}
@@ -184,7 +184,7 @@ function compile(modules,id,a=analyze(modules),graph=new Map){
    if(take('as')){if(take('new')){if(array)bad(r,x);if(take('collection'))collection=true;else fields=fieldsFor(next(),r)}else kind=next().k}
    if(!defaults.has(kind)||(units+=hi-lo+1)>8192)bad(r,x)
    slots.set(x.k,{id:x.def,global:r.global,kind,array,dynamic,lo,collection,fields,values:collection?[]:Array(hi-lo+1).fill(defaults.get(kind))});emit('dim')
-  }else if(take('debug')){need('.');need('print');emit('print',{value:expr()})}
+  }else if(take('debug')){need('.');need('print');const items=[expr()],seps=[];while(peek()===';'||peek()===','){seps.push(next().k);if(!peek())bad(r,t[0]);items.push(expr())}emit('print',{value:seps.length?{op:'printline',items,seps}:items[0]})}
   else if(take('on')){need('error');const resume=take('resume');let label;if(resume)need('next');else{need('goto');if(!take('0'))label=next()?.k??bad(r,t[0])}emit('handler',{resume,label})}
   else if(take('goto'))emit('jump',{label:next()?.k??bad(r,t[0])})
   else if(take('resume')){const word=peek()?next().k:null;emit('resume',{next:word==='next',label:word==='next'?undefined:word??undefined})}
@@ -287,6 +287,7 @@ export function simulate({modules,id,snapshot,pauseAt}){
    if(name==='strreverse'){if(v.type!=='String')throw Error('Unsupported argument to strreverse');return account(str([...v.value].reverse().join('')))}
    if(name==='strcomp'){const [a,b]=[v,rest[0]].map(x=>{if(x.type!=='String'&&x.type!=='Empty')throw Error('Unsupported argument to strcomp');return String(x.value??'')});return num(a<b?-1:a>b?1:0)}
    if(name==='format'){const digits={'0':0,'0.00':2,'#,##0':0,'#,##0.00':2},mask=rest[0].value;if(typeof v.value!=='number'||!Object.hasOwn(digits,mask))throw Error('Unsupported Format');return account(str(new Intl.NumberFormat('en-US',{minimumFractionDigits:digits[mask],maximumFractionDigits:digits[mask],useGrouping:mask.startsWith('#')}).format(v.value).replace(/^-(?=[0.,]+$)/,'')))}
+   if(name==='val'){if(v.type!=='String'&&v.type!=='Empty')throw Error('Unsupported argument to val');const source=String(v.value??'').replace(/[ \t\n]/g,'');if(/^&[ho]/i.test(source))throw Error('Unsupported Val radix');return num(Number((/^[+-]?(\d+(\.\d*)?|\.\d+)([ed][+-]?\d+)?/i.exec(source)?.[0]??'0').replace(/d/i,'e')))}
    if(name==='iif')return truth(v)?rest[0]:rest[1]
    if(name==='isempty')return val('Boolean',v.type==='Empty')
    if(name==='isnumeric'){if(v.type==='String'||v.type==='Error'||v.type==='Date')throw Error('Unsupported argument to '+name);return val('Boolean',v.type!=='Null')}
@@ -315,6 +316,7 @@ export function simulate({modules,id,snapshot,pauseAt}){
   function read(e){
    if(e.op==='aggregate'){const range=resolve(e.range),values=(range.refs??[range.ref]).map(ref=>book.cell(range.sheet,ref,undefined,current));if(values.some(x=>x.type==='Error'))throw Error('Unsupported error value in '+e.name);return num(aggregates[e.name](values))}
    if(e.op==='member')return member(e)
+   if(e.op==='printline'){let line='';e.items.forEach((x,k)=>{if(k&&e.seps[k-1]===',')line+=' '.repeat(14-line.length%14);const v=read(x);line+=v.type==='Null'?'Null':typeof v.value==='number'?(v.value<0?'':' ')+text(v)+' ':text(v)});return account(str(line))}
    if(e.op==='extent'){const [h,w]=resolve(e.range).shape?.split('x').map(Number)??[1,1];return num(e.what==='rows'?h:e.what==='columns'?w:h*w)}
    if(e.op==='meta'){const at=frame.get(e.name).values[0];if(!at||e.offset)throw Error('Unsupported range property');const [,c,n]=/([A-Z]+)(\d+)/.exec(at.ref);return e.what==='address'?str('$'+c+'$'+n):num(e.what==='row'?+n:[...c].reduce((a,x)=>26*a+x.charCodeAt(0)-64,0))}
    if(e.op==='sheetname'){const name=e.sheet?frame.get(e.sheet).values[0]:book.active;if(name==null)throw Error('Unsupported unset worksheet');return str(name)}

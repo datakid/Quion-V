@@ -467,5 +467,10 @@ await test('input cells override the snapshot copy', async () => {
     !base.sheets.get(base.active).has('Z9')
   )
 })
+await test('malformed With targets refuse', async () => {
+  for (const target of ['Worksheets(', 'Worksheets("S").', 'Worksheets("S").Range', 'Range("A1"))', 'Worksheets)("S")'])
+    if (!(await refused('With ' + target + '\nEnd With'))) return false
+  return true
+})
 log('Finished')
 results.dataset.finished = 'true'

@@ -263,8 +263,6 @@ export function compile(modules, id, a = analyze(modules), graph = new Map()) {
         prefix.some(z => z.type === 'id' && !host.includes(z.k) && slots.get(z.k)?.kind !== 'sheet')
       )
         bad(r, t[0])
-      withs.push(prefix)
-      continue
     }
     if (t[0].k === 'end' && t[1]?.k === 'with' && t.length === 2) {
       if (!withs.pop()) bad(r, t[0])
@@ -742,7 +740,33 @@ export function compile(modules, id, a = analyze(modules), graph = new Map()) {
       }
       return null
     })()
-    if (formatting()) {
+    function withTarget() {
+      const book = take('thisworkbook')
+      if (book) need('.')
+      let sheet = false
+      if (take('worksheets') || take('sheets')) {
+        need('(')
+        literal()
+        need(')')
+        sheet = true
+      } else if (book) bad(r, t[0])
+      else if (take('activesheet')) sheet = true
+      else if (slots.get(peek())?.kind === 'sheet') {
+        i++
+        sheet = true
+      }
+      if (!sheet || take('.')) {
+        if (peek() !== 'range' && peek() !== 'cells') bad(r, t[i] ?? t[0])
+        cell(true)
+        if (take('.') && !take('font') && !take('interior')) bad(r, t[i - 1])
+      }
+    }
+    if (t[0].k === 'with') {
+      i = 1
+      withTarget()
+      if (i !== t.length) bad(r, t[i])
+      withs.push(t.slice(1))
+    } else if (formatting()) {
       i = t.length
       emit('skip', {})
     } else if (method === 'copy') {

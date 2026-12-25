@@ -29,7 +29,7 @@ Work on this branch, not main. VBA only, no M or DAX. No code comments. No nativ
 
 Next, in order, without stopping between items:
 
-1. Break up `simulate` in `runtime.js` and `compile` in `compiler.js`, which are still very large functions.
+1. Break up `compile` in `compiler.js`, still one very large function, and group the op and expression chains in `operations.js` and `evaluator.js` into lookup tables.
 2. Raise Integer and Long overflow inside expressions.
 3. Add user-defined Type, Range.Find with explicit LookAt, Range.Sort, row insert and fixed-input date functions. Refuse anything whose Excel behavior cannot be matched.
 4. Add watches and breakpoints.

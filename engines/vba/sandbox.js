@@ -333,10 +333,10 @@ export function simulate({modules,id,snapshot,pauseAt}){
    if(e.op==='like')return val('Boolean',like(a,b))
    if(e.op==='&')return account(str(text(a)+text(b)))
    if(e.op==='+'&&[a,b].some(v=>v.type==='String')&&[a,b].every(v=>v.type==='String'||v.type==='Empty'))return account(str(text(a)+text(b)))
-   const x=number(a),y=number(b)
+   let x=number(a),y=number(b)
    if(e.op==='/'&&!y)fault(11)
    const whole=e.op==='mod'||e.op==='\\'
-   if(whole){if(!Number.isInteger(x)||!Number.isInteger(y))throw Error('Unsupported non-integer operand');if(!y)fault(11)}
+   if(whole){x=bank(x);y=bank(y);if(!y)fault(11)}
    if(e.op==='^'&&(x<0&&!Number.isInteger(y)||!x&&y<0))fault(5)
    const n=e.op==='+'?x+y:e.op==='-'?x-y:e.op==='*'?x*y:e.op==='^'?x**y:e.op==='mod'?x%y||0:whole?Math.trunc(x/y)||0:x/y;if(!Number.isFinite(n))fault(6);return num(n)
   }

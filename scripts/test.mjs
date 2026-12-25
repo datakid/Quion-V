@@ -30,6 +30,14 @@ try{
  await page.keyboard.press('Escape')
  for(const name of ['Inspector','Analysis','Sandbox']){await page.click('[data-page="'+name+'"]');await audit(name)}
  for(const id of ['#open','#help','#info']){await page.click(id);await audit(id);await page.keyboard.press('Escape')}
+ await page.click('#open')
+ await page.setInputFiles('#files',{name:'demo.bas',mimeType:'text/plain',buffer:Buffer.from('Attribute VB_Name = "Demo"\nSub Main()\nUnknownThing\nEnd Sub\n')})
+ await page.click('#load')
+ await page.waitForSelector('text=demo.bas >> nth=0')
+ await page.click('[data-page="Sandbox"]')
+ for(const id of ['#check','#simulate']){await page.click(id);await page.waitForSelector('#result [data-go="0:1"]')}
+ await page.click('#result [data-go]')
+ await page.waitForSelector('#code .codeLine')
  if(found.length)throw Error('Default browser styling:\n'+[...new Set(found)].join('\n'))
  if(out.includes('FAIL ')||errors.length)throw Error(errors.join('\n')||'Tests failed')
 }finally{await browser.close();server.close()}

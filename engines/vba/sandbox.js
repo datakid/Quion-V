@@ -82,7 +82,7 @@ function compile(modules,id,a=analyze(modules),graph=new Map){
    if(!part.length)continue
    if(n++&&part[0].k==='dim')bad(first,part[0])
    const then=part.findIndex(y=>y.k==='then'),add=t=>statements.push({mi:p.mi,line:t[0].line,t})
-   if(part[0].k==='if'&&then>0&&then<part.length-1){const rest=part.slice(then+1),e=rest.findIndex(y=>y.k==='else'),yes=e<0?rest:rest.slice(0,e),no=e<0?null:rest.slice(e+1),mark=(...k)=>k.map(v=>({...part[0],k:v,text:v}));if(x||n>1||rest.some(y=>y.k==='if')||!yes.length||no&&!no.length)bad(first,part[0]);add(part.slice(0,then+1));add(yes);if(no){add(mark('else'));add(no)}add(mark('end','if'))}else if(part[0].k==='dim')declarations(part).forEach(add);else add(part)
+   if(part[0].k==='if'&&then>0&&then<part.length-1){const rest=part.slice(then+1),e=rest.findIndex(y=>y.k==='else'),yes=e<0?rest:rest.slice(0,e),no=e<0?null:rest.slice(e+1),mark=(...k)=>k.map(v=>({...part[0],k:v,text:v}));if(x||n>1||rest.some(y=>y.k==='if')||!yes.length||no&&!no.length)bad(first,part[0]);add(part.slice(0,then+1));add(yes);if(no){add(mark('else'));add(no)}add(mark('end','if'))}else if(part[0].k==='dim'||part[0].k==='static')declarations(part).forEach(d=>statements.push({mi:p.mi,line:d[0].line,t:d,global:part[0].k==='static'}));else add(part)
    part=[]
   }
   joined=[];first=null
@@ -92,6 +92,10 @@ function compile(modules,id,a=analyze(modules),graph=new Map){
  const spans=a.procs.filter(x=>x.mi===p.mi),used=new Set(statements.flatMap(x=>x.t.map(y=>y.k)))
  for(const r of [...rows].reverse()){const at=r.t.findIndex(x=>x.k==='const');if(at<0||at>1||spans.some(x=>r.line>=x.line&&r.line<=(x.end??x.line))||!r.t.some((x,j)=>r.t[j+1]?.k!=='.'&&x.type==='id'&&used.has(x.k)))continue;statements.unshift({mi:p.mi,line:r.line,t:r.t.slice(at).map(x=>({...x,line:r.line}))})}
  for(const r of [...rows].reverse()){if(!['dim','private','public'].includes(r.t[0]?.k)||r.t[1]?.type!=='id'||spans.some(x=>r.line>=x.line&&r.line<=(x.end??x.line)))continue;statements.unshift(...declarations(r.t.map(x=>({...x,line:r.line}))).filter(t=>used.has(t[1]?.k)).map(t=>({mi:p.mi,line:r.line,t,global:true})))}
+ let member=null
+ for(const r of rows){const k=r.t.map(x=>x.k),at=k[0]==='public'||k[0]==='private'?1:0
+  if(k[at]==='enum'){member=-1;continue}if(member===null||!k.length)continue;if(k[0]==='end'&&k[1]==='enum'){member=null;continue}
+  member=k[1]==='='?Number(r.t.slice(2).map(x=>x.text).join('')):member+1;if(!Number.isInteger(member))bad(r);if(used.has(k[0])&&!slots.has(k[0]))slots.set(k[0],{id:r.t[0].def,kind:'long',lo:0,values:[val('Long',member)],const:true})}
  const labels=new Map
  for(const r of statements){
   if(r.t[0].k==='label'){if(stack.length||labels.has(r.t[0].name))bad(r,r.t[0]);labels.set(r.t[0].name,code.length);continue}
@@ -125,12 +129,17 @@ function compile(modules,id,a=analyze(modules),graph=new Map){
    let sheetVar;const book=take('thisworkbook');if(book)need('.')
    if(take('worksheets')||take('sheets')){need('(');sheet=literal();need(')');need('.')}else if(book)bad(r,t[0]);else if(take('activesheet'))need('.');else if(slots.get(peek())?.kind==='sheet'){sheetVar=next().k;need('.')}
    let refs,shape,dyn;if(take('range')){need('(');const save=i,pair=()=>{need('(');const down=expr();need(',');const across=expr();need(')');return [down,across]};if(take('cells')){const from=pair();if(take(',')){need('cells');dyn={op:'corners',from,to:pair()}}else i=save}if(!dyn){const arg=t[i],e=expr();if(e.type==='String'){try{({ref,refs,shape}=block(e.value))}catch{bad(r,arg)}}else dyn=e}}else{need('cells');need('(');row=expr();need(',');col=expr()}
-   need(')');if(bare){if(!ref&&!dyn)bad(r,t[0]);let resize;if(peek()==='.'&&t[i+1]?.k==='resize'){if(refs)bad(r,t[i]);i+=2;need('(');const h=expr();need(',');const w=expr();need(')');resize=[h,w]}return {sheet,sheetVar,refs:dyn||resize?null:refs??[ref],ref,row,col,shape,dyn,resize}}
-   if(!ref&&!dyn&&peek()==='.'&&t[i+1]?.k==='end'){if(row.value!==1048576)bad(r,t[i]);i+=2;need('(');need('xlup');need(')');need('.');need('row');return {op:'lastrow',sheet,sheetVar,col}}
-   const offset=shift();if(offset&&refs)bad(r,t[0]);let resize
-   if(peek()==='.'&&t[i+1]?.k==='resize'){if(refs)bad(r,t[i]);i+=2;need('(');const h=expr();need(',');const w=expr();need(')');resize=[h,w]}
-   if(peek()==='.'&&['count','rows','columns'].includes(t[i+1]?.k)){i++;const what=next().k;if(what!=='count'){need('.');need('count')}return {op:'extent',what,range:{sheet,sheetVar,row,col,ref,refs,shape,offset,dyn,resize}}}
-   const dotted=take('.'),clear=dotted&&take('clearcontents');if(dotted&&!clear&&!take('value2'))need('value');if(refs)multi++;return {op:'cell',resize,sheet,sheetVar,row,col,ref,refs,shape,clear,offset,dyn}
+   need(')')
+   let end,resize
+   if(peek()==='.'&&t[i+1]?.k==='end'){i+=2;need('(');end=next()?.k;if(!['xlup','xldown','xltoleft','xltoright'].includes(end))bad(r,t[0]);need(')')}
+   const offset=shift()
+   if(peek()==='.'&&t[i+1]?.k==='resize'){i+=2;need('(');const h=expr();need(',');const w=expr();need(')');resize=[h,w]}
+   const moved=end||offset||resize;if(moved&&refs)bad(r,t[0])
+   const node={sheet,sheetVar,row,col,ref,dyn,end,offset,resize,refs,shape}
+   if(bare){if(!ref&&!dyn&&!row)bad(r,t[0]);return {...node,refs:dyn||moved||!ref?null:refs??[ref]}}
+   if(peek()==='.'&&['row','column','address'].includes(t[i+1]?.k)){i++;return {op:'prop',what:next().k,range:node}}
+   if(peek()==='.'&&['count','rows','columns'].includes(t[i+1]?.k)){i++;const what=next().k;if(what!=='count'){need('.');need('count')}return {op:'extent',what,range:node}}
+   const dotted=take('.'),clear=dotted&&take('clearcontents');if(dotted&&!clear&&!take('value2'))need('value');if(refs)multi++;return {op:'cell',end,resize,sheet,sheetVar,row,col,ref,refs,shape,clear,offset,dyn}
   }
   const isCell=()=>['worksheets','sheets','activesheet','thisworkbook','range','cells'].includes(peek())||slots.get(peek())?.kind==='sheet'
   function atom(){const x=t[i];if(!x)bad(r)
@@ -149,12 +158,15 @@ function compile(modules,id,a=analyze(modules),graph=new Map){
    if(peek()==='activesheet'&&t[i+2]?.k==='name'){i+=3;return {op:'sheetname'}}
    if((peek()==='worksheets'||peek()==='sheets')&&t[i+2]?.k==='count'){i+=3;return {op:'sheetcount'}}
    if(peek()==='join'&&t[i+1]?.k==='('&&t[i].def==null){i+=2;const name=next()?.k;if(!slots.get(name)?.array)bad(r,t[0]);const sep=take(',')?expr():str(' ');need(')');return {op:'join',name,sep}}
+   const lead=slots.get(peek())?.kind==='sheet'||peek()==='activesheet'?2:(peek()==='worksheets'||peek()==='sheets')&&t[i+3]?.k===')'?5:0,axis=t[i+lead]?.k
+   if((axis==='rows'||axis==='columns')&&t[i+lead+1]?.k==='.'&&t[i+lead+2]?.k==='count'){i+=lead+3;return num(axis==='rows'?1048576:16384)}
    if(isCell())return cell()
    if(isMember())return member()
    if((peek()==='ubound'||peek()==='lbound')&&t[i+1]?.k==='('&&t[i].def==null){const upper=next().k==='ubound';need('(');const name=next()?.k;if(!slots.get(name)?.array)bad(r,t[0]);need(')');return {op:'bound',name,upper}}
    if(Object.hasOwn(constants,peek())&&t[i].def==null&&!slots.has(peek()))return str(constants[next().k])
    const skip=peek()==='application'&&t[i+1]?.k==='.'?2:0
-   if(t[i+skip]?.k==='worksheetfunction'){i+=skip+1;need('.');const name=next().k
+   const direct=skip===2&&Object.hasOwn(aggregates,t[i+2]?.k)
+   if(direct||t[i+skip]?.k==='worksheetfunction'){i+=direct?2:skip+1;if(!direct)need('.');const name=next().k
     if(['match','vlookup','countif','sumif'].includes(name)){
      const area=()=>{if(!isCell())bad(r,t[i]);return cell(true)},exact=()=>{need(',');const mode=next()?.k;if(mode!=='0'&&mode!=='false')bad(r,t[0])},node={op:'lookup',name};need('(')
      if(name==='match'||name==='vlookup'){node.key=expr();need(',');node.range=area();if(name==='vlookup'){need(',');node.column=expr()}exact()}
@@ -162,7 +174,6 @@ function compile(modules,id,a=analyze(modules),graph=new Map){
      need(')');return node
     }
     if(!Object.hasOwn(aggregates,name))bad(r,t[i-1]);need('(');if(!isCell())bad(r,t[i]);const range=cell(true);need(')');return {op:'aggregate',name,range}}
-   if(peek()==='rows'&&t[i+1]?.k==='.'&&t[i+2]?.k==='count'){i+=3;return num(1048576)}
    const other=qualified();if(other){if(other.kind!=='function')bad(r,x);i+=3;return call(other)}
    const d=proc(x);if(d?.kind==='function'&&!(d.id===p.id&&t[i+1]?.k!=='(')){i++;return call(d)}
    const e=location();if(slots.get(e.name).collection){need('.');need('count');e.op='count'}return e
@@ -262,26 +273,38 @@ export function simulate({modules,id,snapshot,pauseAt}){
   function local(e,v){const [s,j]=at(e);if(v)s.values[j]=cast(s.kind,v);return s.values[j]}
   function sheetNamed(sheet){const name=sheet??book.active;if(!book.sheets.has(name))fault(9);return name}
   function single(source){const range=resolve(source),refs=range.refs??[range.ref];if(refs.length>1)throw Error('Unsupported multi-cell Range variable');return {sheet:range.sheet??book.active,ref:refs[0]??address(read(range.row).value,read(range.col).value)}}
+  const columnOf=v=>typeof v.value==='string'?[...v.value.toUpperCase()].reduce((a,x)=>26*a+x.charCodeAt(0)-64,0):v.value
+  const split=ref=>{const [,c,n]=/([A-Z]+)(\d+)/.exec(ref);return [+n,columnOf(str(c))]}
+  function jump(sheet,ref,dir){
+   const cells=book.sheets.get(sheet);if(!cells)throw Error('Unknown sheet '+sheet)
+   let [row,column]=split(ref);const across=dir==='xltoleft'||dir==='xltoright',step=dir==='xlup'||dir==='xltoleft'?-1:1
+   const along=[...cells].filter(([,v])=>v.type!=='Empty'||v.formula!=null).map(([k])=>split(k)).filter(([y,x])=>across?y===row:x===column).map(([y,x])=>across?x:y),filled=new Set(along)
+   let at=across?column:row
+   if(filled.has(at)&&filled.has(at+step))while(filled.has(at+step))at+=step
+   else{const ahead=along.filter(x=>(x-at)*step>0);at=ahead.length?ahead.reduce((a,b)=>step>0?Math.min(a,b):Math.max(a,b)):step>0?across?16384:1048576:1}
+   return across?address(row,at):address(at,column)
+  }
   function resolve(e){
-   const found=locate(e);if(!found.resize)return found
-   if(found.refs)throw Error('Unsupported block Resize')
-   const [,c,n]=/([A-Z]+)(\d+)/.exec(found.ref??address(read(found.row).value,read(found.col).value)),[down,across]=found.offset?found.offset.map(x=>read(x).value):[0,0],[h,w]=found.resize.map(x=>read(x).value)
-   if(!Number.isInteger(h)||!Number.isInteger(w)||h<1||w<1)fault(5)
-   const top=+n+down,left=[...c].reduce((a,x)=>26*a+x.charCodeAt(0)-64,0)+across
-   return {...found,offset:null,resize:null,refs:undefined,...block(address(top,left)+':'+address(top+h-1,left+w-1))}
+   if(!(e.row||e.end||e.offset||e.resize||e.dyn||e.sheetVar))return e
+   const found=locate(e);if(!(found.row||found.end||found.offset||found.resize))return found
+   let ref=found.ref??address(read(found.row).value,columnOf(read(found.col)))
+   if(found.end)ref=jump(found.sheet??book.active,ref,found.end)
+   let [top,left]=split(ref);if(found.offset){const [down,across]=found.offset.map(x=>read(x).value);top+=down;left+=across}
+   ref=address(top,left)
+   let box={ref}
+   if(found.resize){const [h,w]=found.resize.map(x=>read(x).value);if(!Number.isInteger(h)||!Number.isInteger(w)||h<1||w<1)fault(5);box=block(ref+':'+address(top+h-1,left+w-1))}
+   return {...found,row:null,col:null,end:null,offset:null,resize:null,refs:undefined,shape:undefined,...box}
   }
   function locate(e){
    if(e.sheetVar){const sheet=frame.get(e.sheetVar).values[0];if(sheet==null)throw Error('Unsupported unset worksheet');e={...e,sheet,sheetVar:null}}
    if(!e.dyn)return e
-   const corner=x=>address(...x.map(y=>read(y).value)),v=e.dyn.op==='corners'?str(corner(e.dyn.from)+':'+corner(e.dyn.to)):read(e.dyn);if(v.type!=='String')throw Error('Unsupported Range address')
+   const corner=x=>address(read(x[0]).value,columnOf(read(x[1]))),v=e.dyn.op==='corners'?str(corner(e.dyn.from)+':'+corner(e.dyn.to)):read(e.dyn);if(v.type!=='String')throw Error('Unsupported Range address')
    const found=block(v.value);if(found.refs&&e.offset)throw Error('Unsupported block Offset')
    return {...e,dyn:null,...found}
   }
   function cell(e,v){
    e=resolve(e);if(e.refs)throw Error('Unsupported multi-cell value')
-   let ref=e.ref??address(read(e.row).value,read(e.col).value)
-   if(e.offset){const [,c,n]=/([A-Z]+)(\d+)/.exec(ref),[down,across]=e.offset.map(x=>read(x).value);ref=address(+n+down,[...c].reduce((a,x)=>26*a+x.charCodeAt(0)-64,0)+across)}
-   return book.cell(e.sheet,ref,v,current)
+   return book.cell(e.sheet,e.ref,v,current)
   }
   function call({u,args}){
    const passed=args.map(a=>{if(a.array)return [a.name,frame.get(a.array)];if(a.object){const s=frame.get(a.object);return [a.name,a.ref?s:{...s,values:s.values.slice()}]}if(a.range)return [a.name,{kind:'range',values:[single(a.range)]}];if(a.kind==='sheet')return [a.name,{kind:'sheet',values:[sheetNamed(a.sheetName)]}];if(a.ref){const [s,base]=at(a.e);return [a.name,{kind:a.kind,values:s.values,base,lo:0}]}return [a.name,{kind:a.kind,values:[cast(a.kind,account(read(a.e)))],lo:0}]}),here=current
@@ -319,7 +342,6 @@ export function simulate({modules,id,snapshot,pauseAt}){
   }
   const set=(c,item)=>frame.get(c.dest.name).values[0]=c.array?cast('variant',item):item
   function member(e,v){const at=frame.get(e.name).values[0];if(!at)throw Error('Unsupported unset range');return cell({...at,offset:e.offset},v)}
-  function lastRow(e){e=resolve(e);const name=e.sheet??book.active,cells=book.sheets.get(name);if(!cells)throw Error('Unknown sheet '+name);const column=address(1,read(e.col).value).slice(0,-1);let last=1;for(const [ref,v] of cells){const [,c,n]=/([A-Z]+)(\d+)/.exec(ref);if(c===column&&(v.type!=='Empty'||v.formula!=null))last=Math.max(last,+n)}return num(last)}
   function lookup(e){
    const load=source=>{const found=resolve(source),[h,w]=found.shape?.split('x').map(Number)??[1,1],refs=found.refs??[found.ref];return {h,w,all:()=>refs.map(ref=>book.cell(found.sheet,ref,undefined,current)),get:k=>book.cell(found.sheet,refs[k],undefined,current)}}
    const key=read(e.key),area=load(e.range),text=typeof key.value==='string'
@@ -338,6 +360,7 @@ export function simulate({modules,id,snapshot,pauseAt}){
    if(e.op==='lookup')return lookup(e)
    if(e.op==='aggregate'){const range=resolve(e.range),values=(range.refs??[range.ref]).map(ref=>book.cell(range.sheet,ref,undefined,current));if(values.some(x=>x.type==='Error'))throw Error('Unsupported error value in '+e.name);return num(aggregates[e.name](values))}
    if(e.op==='member')return member(e)
+   if(e.op==='prop'){const at=resolve(e.range),[y,x]=split(at.ref);if(e.what==='row')return num(y);if(e.what==='column')return num(x);if(at.refs)throw Error('Unsupported block Address');return str('$'+address(1,x).slice(0,-1)+'$'+y)}
    if(e.op==='printline'){let line='';e.items.forEach((x,k)=>{if(k&&e.seps[k-1]===',')line+=' '.repeat(14-line.length%14);const v=read(x);line+=v.type==='Null'?'Null':typeof v.value==='number'?(v.value<0?'':' ')+text(v)+' ':text(v)});return account(str(line))}
    if(e.op==='extent'){const [h,w]=resolve(e.range).shape?.split('x').map(Number)??[1,1];return num(e.what==='rows'?h:e.what==='columns'?w:h*w)}
    if(e.op==='meta'){const at=frame.get(e.name).values[0];if(!at||e.offset)throw Error('Unsupported range property');const [,c,n]=/([A-Z]+)(\d+)/.exec(at.ref);return e.what==='address'?str('$'+c+'$'+n):num(e.what==='row'?+n:[...c].reduce((a,x)=>26*a+x.charCodeAt(0)-64,0))}
@@ -345,7 +368,6 @@ export function simulate({modules,id,snapshot,pauseAt}){
    if(e.op==='sheetcount')return num(book.sheets.size)
    if(e.op==='join'){const sep=read(e.sep);return account(str(frame.get(e.name).values.map(text).join(String(sep.value??''))))}
    if(e.op==='bound'){const s=frame.get(e.name);if(!s.values.length)fault(9);return num(e.upper?s.lo+s.values.length-1:s.lo)}
-   if(e.op==='lastrow')return lastRow(e)
    if(e.op==='fn')return apply(e.name,e.args.map(read))
    if(e.op==='selected')return limits[e.at]
    if(e.type)return e

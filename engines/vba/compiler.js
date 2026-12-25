@@ -1,19 +1,10 @@
-import {block} from './ranges.js'
 import {analyze} from './analyze.js'
-import {empty} from './workbook.js'
+
 import {val, defaults, num, str} from './values.js'
-import {functions, constants, aggregates} from './library.js'
-function declarations(t) {
-  const out = [[]]
-  let depth = 0
-  for (const x of t.slice(1)) {
-    if (x.k === '(') depth++
-    if (x.k === ')') depth--
-    if (x.k === ',' && !depth) out.push([])
-    else out.at(-1).push(x)
-  }
-  return out.map(part => [{...t[0], k: 'dim', text: 'Dim'}, ...part])
-}
+
+import {logicalLines} from './logical.js'
+import {addModuleScope} from './scope.js'
+import {createParser} from './parser.js'
 export function compile(modules, id, a = analyze(modules), graph = new Map()) {
   if (graph.has(id)) return graph.get(id)
   const p = a.procs.find(d => d.id === id)
@@ -122,114 +113,10 @@ export function compile(modules, id, a = analyze(modules), graph = new Map()) {
     }
     return fields
   }
-  const statements = []
-  let joined = [],
-    first = null
-  for (const r of rows.slice(p.line + 1, p.end)) {
-    const tail = /(^|\s)_\s*$/.test(m.visible[r.line]),
-      cont = tail && r.t.at(-1)?.k === '_'
-    if ((tail && r.tokens.at(-1)?.type === 'comment') || (!r.t.length && joined.length)) bad(r)
-    if (!r.t.length) continue
-    first ??= r
-    joined.push(...r.t.slice(0, cont ? -1 : r.t.length).map(x => ({...x, line: r.line})))
-    if (cont) continue
-    let part = [],
-      n = 0
-    for (const x of [...joined, null]) {
-      if (x && (x.k !== ':' || joined[joined.indexOf(x) + 1]?.k === '=')) {
-        part.push(x)
-        continue
-      }
-      if (x && part.at(-1)?.k === 'then') bad(first, x)
-      if (x && !n && part.length === 1 && part[0].type === 'id') {
-        statements.push({mi: p.mi, line: part[0].line, t: [{...part[0], k: 'label', name: part[0].k}]})
-        n++
-        part = []
-        continue
-      }
-      if (!part.length) continue
-      if (n++ && part[0].k === 'dim') bad(first, part[0])
-      const then = part.findIndex(y => y.k === 'then'),
-        add = t => statements.push({mi: p.mi, line: t[0].line, t})
-      if (part[0].k === 'if' && then > 0 && then < part.length - 1) {
-        const rest = part.slice(then + 1),
-          e = rest.findIndex(y => y.k === 'else'),
-          yes = e < 0 ? rest : rest.slice(0, e),
-          no = e < 0 ? null : rest.slice(e + 1),
-          mark = (...k) => k.map(v => ({...part[0], k: v, text: v}))
-        if (x || n > 1 || rest.some(y => y.k === 'if') || !yes.length || (no && !no.length)) bad(first, part[0])
-        add(part.slice(0, then + 1))
-        add(yes)
-        if (no) {
-          add(mark('else'))
-          add(no)
-        }
-        add(mark('end', 'if'))
-      } else if (part[0].k === 'dim' || part[0].k === 'static')
-        declarations(part).forEach(d =>
-          statements.push({mi: p.mi, line: d[0].line, t: d, global: part[0].k === 'static'})
-        )
-      else add(part)
-      part = []
-    }
-    joined = []
-    first = null
-  }
-  if (joined.length) bad(first)
+  const statements = logicalLines(p, m, rows, bad)
   const withs = [],
     host = ['worksheets', 'sheets', 'activesheet', 'thisworkbook', 'range', 'cells', 'font', 'interior']
-  const spans = a.procs.filter(x => x.mi === p.mi),
-    used = new Set(statements.flatMap(x => x.t.map(y => y.k)))
-  for (const r of [...rows].reverse()) {
-    const at = r.t.findIndex(x => x.k === 'const')
-    if (
-      at < 0 ||
-      at > 1 ||
-      spans.some(x => r.line >= x.line && r.line <= (x.end ?? x.line)) ||
-      !r.t.some((x, j) => r.t[j + 1]?.k !== '.' && x.type === 'id' && used.has(x.k))
-    )
-      continue
-    statements.unshift({mi: p.mi, line: r.line, t: r.t.slice(at).map(x => ({...x, line: r.line}))})
-  }
-  for (const r of [...rows].reverse()) {
-    if (
-      !['dim', 'private', 'public'].includes(r.t[0]?.k) ||
-      r.t[1]?.type !== 'id' ||
-      spans.some(x => r.line >= x.line && r.line <= (x.end ?? x.line))
-    )
-      continue
-    statements.unshift(
-      ...declarations(r.t.map(x => ({...x, line: r.line})))
-        .filter(t => used.has(t[1]?.k))
-        .map(t => ({mi: p.mi, line: r.line, t, global: true}))
-    )
-  }
-  let member = null
-  for (const r of rows) {
-    const k = r.t.map(x => x.k),
-      at = k[0] === 'public' || k[0] === 'private' ? 1 : 0
-    if (k[at] === 'enum') {
-      member = -1
-      continue
-    }
-    if (member === null || !k.length) continue
-    if (k[0] === 'end' && k[1] === 'enum') {
-      member = null
-      continue
-    }
-    member =
-      k[1] === '='
-        ? Number(
-            r.t
-              .slice(2)
-              .map(x => x.text)
-              .join('')
-          )
-        : member + 1
-    if (!Number.isInteger(member)) bad(r)
-    if (used.has(k[0]) && !slots.has(k[0]))
-      slots.set(k[0], {id: r.t[0].def, kind: 'long', lo: 0, values: [val('Long', member)], const: true})
-  }
+  addModuleScope({a, p, rows, statements, slots, bad})
   const labels = new Map()
   for (const r of statements) {
     if (r.t[0].k === 'label') {
@@ -243,7 +130,27 @@ export function compile(modules, id, a = analyze(modules), graph = new Map()) {
         ? [...(withs.at(-1) ?? bad(r, x)).map(z => ({...z, col: x.col, line: x.line})), x]
         : [x]
     })
-    let multi = 0
+    const cursor = {i: 0, multi: 0}
+    const {
+      peek,
+      proc,
+      qualified,
+      sheetSource,
+      call,
+      isDict,
+      entry,
+      isMember,
+      member,
+      location,
+      cell,
+      isCell,
+      expr,
+      take,
+      need,
+      next,
+      literal,
+      emit
+    } = createParser({a, modules, p, r, t, slots, code, graph, bad, compile, cursor})
     if (
       t[0].k === 'application' &&
       t[1]?.k === '.' &&
@@ -267,429 +174,6 @@ export function compile(modules, id, a = analyze(modules), graph = new Map()) {
     if (t[0].k === 'end' && t[1]?.k === 'with' && t.length === 2) {
       if (!withs.pop()) bad(r, t[0])
       continue
-    }
-    let i = 0
-    const peek = () => t[i]?.k,
-      take = k => (peek() === k ? (i++, true) : false),
-      need = k => {
-        if (!take(k)) bad(r, t[i])
-      },
-      next = () => t[i++] || bad(r),
-      literal = () => {
-        const x = next()
-        if (x.type !== 'string') bad(r, x)
-        return x.text.slice(1, -1).replaceAll('""', '"')
-      }
-    const span = {
-        mi: p.mi,
-        line: r.line + 1,
-        col: t[0].col + 1,
-        end: t.findLast(x => x.line === r.line).col + t.findLast(x => x.line === r.line).text.length
-      },
-      emit = (op, data = {}) => code.push({op, span, ...data})
-    const proc = x => {
-      const d = x?.type === 'id' && a.defs[x.def]
-      return d && ['sub', 'function'].includes(d.kind) ? d : null
-    }
-    const qualified = () => {
-      if (t[i + 1]?.k !== '.' || slots.has(peek())) return null
-      const d = a.procs.find(
-        x =>
-          modules[x.mi].name.toLowerCase() === peek() &&
-          x.label.toLowerCase() === t[i + 2]?.k &&
-          ['sub', 'function'].includes(x.kind)
-      )
-      if (d && d.mi !== p.mi && a.rows[d.mi][d.line].t[0].k === 'private') bad(r, t[i + 2])
-      return d
-    }
-    function sheetSource() {
-      let sheet = null
-      const book = take('thisworkbook')
-      if (book) need('.')
-      if (take('worksheets') || take('sheets')) {
-        need('(')
-        sheet = literal()
-        need(')')
-      } else if (book || !take('activesheet')) bad(r, t[0])
-      return sheet
-    }
-    function call(d, bare) {
-      const u = compile(modules, d.id, a, graph),
-        args = []
-      const one = () => {
-        const forced = peek() === '(',
-          param = u.params[args.length]
-        if (!param) bad(r, t[i])
-        if (param.kind === 'sheet' || param.kind === 'range') {
-          if (slots.get(peek())?.kind === param.kind && (!t[i + 1] || [',', ')'].includes(t[i + 1].k))) {
-            args.push({...param, object: next().k, ref: param.byRef && !forced})
-            return
-          }
-          if (forced) bad(r, t[0])
-          if (param.kind === 'sheet') args.push({...param, sheetName: sheetSource()})
-          else {
-            if (!isCell()) bad(r, t[i])
-            args.push({...param, range: cell(true)})
-          }
-          return
-        }
-        if (param.array) {
-          const x = next(),
-            s = slots.get(x?.k)
-          if (forced || !s?.array || s.kind !== param.kind) bad(r, t[0])
-          args.push({...param, array: x.k, name: param.name})
-          return
-        }
-        const e = expr(),
-          ref = param.byRef && !forced && e.op === 'local' && !slots.get(e.name).const
-        if (ref && (e.field || slots.get(e.name).kind !== param.kind)) bad(r, t[i - 1])
-        args.push({e, ref, ...param})
-      }
-      if (bare) {
-        if (peek())
-          do one()
-          while (take(','))
-      } else if (take('('))
-        if (!take(')')) {
-          do one()
-          while (take(','))
-          need(')')
-        }
-      while (args.length < u.params.length && u.params[args.length].fallback)
-        args.push({...u.params[args.length], e: u.params[args.length].fallback, ref: false})
-      if (args.length !== u.params.length) bad(r, t[0])
-      return {op: 'call', u, args}
-    }
-    const shift = () => {
-      if (peek() !== '.' || t[i + 1]?.k !== 'offset') return null
-      i += 2
-      need('(')
-      const down = expr()
-      need(',')
-      const across = expr()
-      need(')')
-      return [down, across]
-    }
-    const isDict = () => slots.get(peek())?.kind === 'dict'
-    function entry() {
-      const name = next().k
-      if (take('(')) return keyed(name)
-      need('.')
-      const word = next()?.k
-      if (word === 'count') return {op: 'dictcount', name}
-      if (word !== 'item' && word !== 'exists') bad(r, t[i - 1])
-      need('(')
-      const node = keyed(name)
-      return word === 'exists' ? {...node, op: 'exists'} : node
-    }
-    function keyed(name) {
-      const key = expr()
-      need(')')
-      return {op: 'entry', name, key}
-    }
-    const isMember = () => slots.get(peek())?.kind === 'range'
-    function member() {
-      const name = next().k,
-        offset = shift()
-      need('.')
-      if (['row', 'column', 'address'].includes(peek())) return {op: 'meta', name, offset, what: next().k}
-      need('value')
-      return {op: 'member', name, offset}
-    }
-    function location() {
-      const x = next(),
-        slot = slots.get(x.k)
-      if (!slot || slot.id !== x.def) bad(r, x)
-      let index
-      if (slot.array) {
-        need('(')
-        index = expr()
-        need(')')
-      }
-      let field
-      if (slot.fields) {
-        need('.')
-        const f = next()
-        if (!slot.fields.has(f.k)) bad(r, f)
-        field = f.k
-      }
-      return {op: 'local', name: x.k, index, field}
-    }
-    function cell(bare) {
-      let sheet, ref, row, col
-      let sheetVar
-      const book = take('thisworkbook')
-      if (book) need('.')
-      if (take('worksheets') || take('sheets')) {
-        need('(')
-        sheet = literal()
-        need(')')
-        need('.')
-      } else if (book) bad(r, t[0])
-      else if (take('activesheet')) need('.')
-      else if (slots.get(peek())?.kind === 'sheet') {
-        sheetVar = next().k
-        need('.')
-      }
-      let refs, shape, dyn
-      if (take('range')) {
-        need('(')
-        const save = i,
-          pair = () => {
-            need('(')
-            const down = expr()
-            need(',')
-            const across = expr()
-            need(')')
-            return [down, across]
-          }
-        if (take('cells')) {
-          const from = pair()
-          if (take(',')) {
-            need('cells')
-            dyn = {op: 'corners', from, to: pair()}
-          } else i = save
-        }
-        if (!dyn) {
-          const arg = t[i],
-            e = expr()
-          if (e.type === 'String') {
-            try {
-              ;({ref, refs, shape} = block(e.value))
-            } catch {
-              bad(r, arg)
-            }
-          } else dyn = e
-        }
-      } else {
-        need('cells')
-        need('(')
-        row = expr()
-        need(',')
-        col = expr()
-      }
-      need(')')
-      let end, resize
-      if (peek() === '.' && t[i + 1]?.k === 'end') {
-        i += 2
-        need('(')
-        end = next()?.k
-        if (!['xlup', 'xldown', 'xltoleft', 'xltoright'].includes(end)) bad(r, t[0])
-        need(')')
-      }
-      const offset = shift()
-      if (peek() === '.' && t[i + 1]?.k === 'resize') {
-        i += 2
-        need('(')
-        const h = expr()
-        need(',')
-        const w = expr()
-        need(')')
-        resize = [h, w]
-      }
-      const moved = end || offset || resize
-      if (moved && refs) bad(r, t[0])
-      const node = {sheet, sheetVar, row, col, ref, dyn, end, offset, resize, refs, shape}
-      if (bare) {
-        if (!ref && !dyn && !row) bad(r, t[0])
-        return {...node, refs: dyn || moved || !ref ? null : (refs ?? [ref])}
-      }
-      if (peek() === '.' && ['row', 'column', 'address'].includes(t[i + 1]?.k)) {
-        i++
-        return {op: 'prop', what: next().k, range: node}
-      }
-      if (peek() === '.' && ['count', 'rows', 'columns'].includes(t[i + 1]?.k)) {
-        i++
-        const what = next().k
-        if (what !== 'count') {
-          need('.')
-          need('count')
-        }
-        return {op: 'extent', what, range: node}
-      }
-      const dotted = take('.'),
-        clear = dotted && take('clearcontents')
-      if (dotted && !clear && !take('value2')) need('value')
-      if (refs) multi++
-      return {op: 'cell', end, resize, sheet, sheetVar, row, col, ref, refs, shape, clear, offset, dyn}
-    }
-    const isCell = () =>
-      ['worksheets', 'sheets', 'activesheet', 'thisworkbook', 'range', 'cells'].includes(peek()) ||
-      slots.get(peek())?.kind === 'sheet'
-    function atom() {
-      const x = t[i]
-      if (!x) bad(r)
-      if (take('(')) {
-        const e = expr()
-        need(')')
-        return e
-      }
-      if (Object.hasOwn(functions, peek()) && t[i + 1]?.k === '(' && t[i].def == null && !slots.has(peek())) {
-        const name = next().k,
-          args = []
-        need('(')
-        do args.push(expr())
-        while (take(','))
-        need(')')
-        const [min, max] = functions[name]
-        if (args.length < min || args.length > max) bad(r, t[0])
-        return {op: 'fn', name, args}
-      }
-      if (take('-')) return {op: '-', left: num(0), right: expr(10)}
-      if (take('not')) return {op: 'not', value: expr(3)}
-      if (x.type === 'string') return str(literal())
-      if (x.type === 'number') {
-        i++
-        if (!Number.isFinite(+x.k)) bad(r, x)
-        return num(+x.k)
-      }
-      if (take('true') || take('false')) return val('Boolean', x.k === 'true')
-      if (take('null')) return val('Null', null)
-      if (take('empty')) return empty
-      if (take('cverr')) {
-        need('(')
-        const n = next()
-        if (!/^\d{1,5}$/.test(n.k)) bad(r, n)
-        need(')')
-        return val('Error', +n.k)
-      }
-      if (take('err')) {
-        need('.')
-        need('number')
-        return {op: 'err'}
-      }
-      if (slots.get(peek())?.kind === 'sheet' && t[i + 2]?.k === 'name') {
-        const sheet = next().k
-        i += 2
-        return {op: 'sheetname', sheet}
-      }
-      if (peek() === 'activesheet' && t[i + 2]?.k === 'name') {
-        i += 3
-        return {op: 'sheetname'}
-      }
-      if ((peek() === 'worksheets' || peek() === 'sheets') && t[i + 2]?.k === 'count') {
-        i += 3
-        return {op: 'sheetcount'}
-      }
-      if (peek() === 'join' && t[i + 1]?.k === '(' && t[i].def == null) {
-        i += 2
-        const name = next()?.k
-        if (!slots.get(name)?.array) bad(r, t[0])
-        const sep = take(',') ? expr() : str(' ')
-        need(')')
-        return {op: 'join', name, sep}
-      }
-      const lead =
-          slots.get(peek())?.kind === 'sheet' || peek() === 'activesheet'
-            ? 2
-            : (peek() === 'worksheets' || peek() === 'sheets') && t[i + 3]?.k === ')'
-              ? 5
-              : 0,
-        axis = t[i + lead]?.k
-      if ((axis === 'rows' || axis === 'columns') && t[i + lead + 1]?.k === '.' && t[i + lead + 2]?.k === 'count') {
-        i += lead + 3
-        return num(axis === 'rows' ? 1048576 : 16384)
-      }
-      if (isDict()) return entry()
-      if (isCell()) return cell()
-      if (isMember()) return member()
-      if ((peek() === 'ubound' || peek() === 'lbound') && t[i + 1]?.k === '(' && t[i].def == null) {
-        const upper = next().k === 'ubound'
-        need('(')
-        const name = next()?.k
-        if (!slots.get(name)?.array) bad(r, t[0])
-        need(')')
-        return {op: 'bound', name, upper}
-      }
-      if (Object.hasOwn(constants, peek()) && t[i].def == null && !slots.has(peek())) return str(constants[next().k])
-      const skip = peek() === 'application' && t[i + 1]?.k === '.' ? 2 : 0
-      const direct = skip === 2 && Object.hasOwn(aggregates, t[i + 2]?.k)
-      if (direct || t[i + skip]?.k === 'worksheetfunction') {
-        i += direct ? 2 : skip + 1
-        if (!direct) need('.')
-        const name = next().k
-        if (['match', 'vlookup', 'countif', 'sumif'].includes(name)) {
-          const area = () => {
-              if (!isCell()) bad(r, t[i])
-              return cell(true)
-            },
-            exact = () => {
-              need(',')
-              const mode = next()?.k
-              if (mode !== '0' && mode !== 'false') bad(r, t[0])
-            },
-            node = {op: 'lookup', name}
-          need('(')
-          if (name === 'match' || name === 'vlookup') {
-            node.key = expr()
-            need(',')
-            node.range = area()
-            if (name === 'vlookup') {
-              need(',')
-              node.column = expr()
-            }
-            exact()
-          } else {
-            node.range = area()
-            need(',')
-            node.key = expr()
-            if (name === 'sumif' && take(',')) node.sum = area()
-          }
-          need(')')
-          return node
-        }
-        if (!Object.hasOwn(aggregates, name)) bad(r, t[i - 1])
-        need('(')
-        if (!isCell()) bad(r, t[i])
-        const range = cell(true)
-        need(')')
-        return {op: 'aggregate', name, range}
-      }
-      const other = qualified()
-      if (other) {
-        if (other.kind !== 'function') bad(r, x)
-        i += 3
-        return call(other)
-      }
-      const d = proc(x)
-      if (d?.kind === 'function' && !(d.id === p.id && t[i + 1]?.k !== '(')) {
-        i++
-        return call(d)
-      }
-      const e = location()
-      if (slots.get(e.name).collection) {
-        need('.')
-        need('count')
-        e.op = 'count'
-      }
-      return e
-    }
-    function expr(min = 1) {
-      let left = atom()
-      while (true) {
-        const prec =
-          {
-            or: 1,
-            and: 2,
-            '=': 4,
-            '<>': 4,
-            '<': 4,
-            '>': 4,
-            '<=': 4,
-            '>=': 4,
-            like: 4,
-            '&': 5,
-            '+': 6,
-            '-': 6,
-            mod: 7,
-            '\\': 8,
-            '*': 9,
-            '/': 9,
-            '^': 11
-          }[peek()] ?? 0
-        if (prec < min) return left
-        left = {op: next().k, left, right: expr(prec + 1)}
-      }
     }
     function literalToken(x) {
       return (
@@ -752,22 +236,22 @@ export function compile(modules, id, a = analyze(modules), graph = new Map()) {
       } else if (book) bad(r, t[0])
       else if (take('activesheet')) sheet = true
       else if (slots.get(peek())?.kind === 'sheet') {
-        i++
+        cursor.i++
         sheet = true
       }
       if (!sheet || take('.')) {
-        if (peek() !== 'range' && peek() !== 'cells') bad(r, t[i] ?? t[0])
+        if (peek() !== 'range' && peek() !== 'cells') bad(r, t[cursor.i] ?? t[0])
         cell(true)
-        if (take('.') && !take('font') && !take('interior')) bad(r, t[i - 1])
+        if (take('.') && !take('font') && !take('interior')) bad(r, t[cursor.i - 1])
       }
     }
     if (t[0].k === 'with') {
-      i = 1
+      cursor.i = 1
       withTarget()
-      if (i !== t.length) bad(r, t[i])
+      if (cursor.i !== t.length) bad(r, t[cursor.i])
       withs.push(t.slice(1))
     } else if (formatting()) {
-      i = t.length
+      cursor.i = t.length
       emit('skip', {})
     } else if (method === 'copy') {
       if (!isCell()) bad(r, t[0])
@@ -785,7 +269,7 @@ export function compile(modules, id, a = analyze(modules), graph = new Map()) {
       if (at >= 0 && at <= 2) {
         const sheetVar = at === 2 && slots.get(t[0].k)?.kind === 'sheet' ? t[0].k : undefined
         if (at && !sheetVar) bad(r, t[0])
-        i = at + 1
+        cursor.i = at + 1
         need('(')
         const row = expr()
         need(')')
@@ -815,21 +299,21 @@ export function compile(modules, id, a = analyze(modules), graph = new Map()) {
         lo: 0,
         values: [null]
       })
-      i = 4
+      cursor.i = 4
     } else if (peek() === 'for' && t[1]?.k === 'each') {
-      i += 2
+      cursor.i += 2
       const name = next().k,
         slot = slots.get(name)
       need('in')
       let source
-      if (slot?.kind === 'sheet' && ['worksheets', 'sheets'].includes(peek()) && i + 1 === t.length) {
-        i++
+      if (slot?.kind === 'sheet' && ['worksheets', 'sheets'].includes(peek()) && cursor.i + 1 === t.length) {
+        cursor.i++
         source = {all: true}
       } else if (slot?.kind === 'range' && isCell()) source = {range: cell(true)}
-      else if (slots.get(peek())?.kind === 'dict' && t[i + 2]?.k === 'keys') {
+      else if (slots.get(peek())?.kind === 'dict' && t[cursor.i + 2]?.k === 'keys') {
         if (slot?.kind !== 'variant' || slot.array) bad(r, t[0])
         source = {dict: next().k}
-        i += 2
+        cursor.i += 2
       } else {
         const array = next()?.k
         if (slot?.kind !== 'variant' || slot.array || !slots.get(array)?.array) bad(r, t[0])
@@ -849,12 +333,12 @@ export function compile(modules, id, a = analyze(modules), graph = new Map()) {
         need(')')
         emit('newdict', {name: x.k})
       } else if (slot.kind === 'range') {
-        if (!isCell()) bad(r, t[i])
+        if (!isCell()) bad(r, t[cursor.i])
         emit('setrange', {name: x.k, range: cell(true)})
       } else emit('setsheet', {name: x.k, sheet: sheetSource()})
-    } else if (slots.get(peek())?.dynamic && t[i + 1]?.k === '=' && t[i + 2]?.k === 'split') {
+    } else if (slots.get(peek())?.dynamic && t[cursor.i + 1]?.k === '=' && t[cursor.i + 2]?.k === 'split') {
       const x = next()
-      i += 2
+      cursor.i += 2
       if (!['string', 'variant'].includes(slots.get(x.k).kind)) bad(r, x)
       need('(')
       const text = expr()
@@ -864,11 +348,11 @@ export function compile(modules, id, a = analyze(modules), graph = new Map()) {
       emit('split', {name: x.k, text, sep})
     } else if (qualified()) {
       const d = qualified()
-      i += 3
+      cursor.i += 3
       emit('call', {value: call(d, true)})
     } else if (isDict() && t[1]?.k === '.' && ['add', 'remove', 'removeall'].includes(t[2]?.k)) {
       const name = next().k
-      i++
+      cursor.i++
       const what = next().k
       let key, value
       if (what !== 'removeall') key = expr()
@@ -879,7 +363,7 @@ export function compile(modules, id, a = analyze(modules), graph = new Map()) {
       emit('dictop', {name, what, key, value})
     } else if (take('call')) {
       let d = qualified()
-      if (d) i += 3
+      if (d) cursor.i += 3
       else d = proc(next())
       if (!d) bad(r, t[1])
       emit('call', {value: call(d)})
@@ -889,7 +373,7 @@ export function compile(modules, id, a = analyze(modules), graph = new Map()) {
     } else if (take('exit')) {
       const word = peek()
       if (word === 'for' || word === 'do') {
-        i++
+        cursor.i++
         const loop = stack.findLast(x => (word === 'for' ? typeof x === 'number' : x.loop === 'do'))
         if (loop == null) bad(r, t[0])
         emit('jump')
@@ -1051,7 +535,7 @@ export function compile(modules, id, a = analyze(modules), graph = new Map()) {
           let one
           if (take('is')) {
             const op = next().k
-            if (!['=', '<>', '<', '>', '<=', '>='].includes(op)) bad(r, t[i - 1])
+            if (!['=', '<>', '<', '>', '<=', '>='].includes(op)) bad(r, t[cursor.i - 1])
             one = test(op, expr())
           } else {
             const low = expr()
@@ -1063,7 +547,7 @@ export function compile(modules, id, a = analyze(modules), graph = new Map()) {
         block.test = code.length - 1
       }
     } else if (peek() === 'end' && t[1]?.k === 'select') {
-      i += 2
+      cursor.i += 2
       const block = stack.pop()
       if (block?.loop !== 'select') bad(r, t[0])
       if (block.test != null) code[block.test].else = code.length
@@ -1081,9 +565,9 @@ export function compile(modules, id, a = analyze(modules), graph = new Map()) {
         emit('assign', {dest: {op: 'local', name: name.k}, value})
       } while (take(','))
     } else if (peek() === 'msgbox' && t[0].def == null && !slots.has('msgbox')) {
-      i++
+      cursor.i++
       emit('print', {value: expr()})
-      if (take(',')) while (i < t.length && literalToken(t[i])) i++
+      if (take(',')) while (cursor.i < t.length && literalToken(t[cursor.i])) cursor.i++
     } else if (take('if')) {
       const value = expr()
       need('then')
@@ -1104,7 +588,7 @@ export function compile(modules, id, a = analyze(modules), graph = new Map()) {
         block.test = code.length - 1
       }
     } else if (peek() === 'end' && t[1]?.k === 'if') {
-      i += 2
+      cursor.i += 2
       const block = stack.pop()
       if (typeof block !== 'object' || block.loop) bad(r, t[0])
       if (block.test != null) code[block.test].else = code.length
@@ -1117,7 +601,7 @@ export function compile(modules, id, a = analyze(modules), graph = new Map()) {
     } else {
       const dest = isDict() ? entry() : isCell() ? cell() : isMember() ? member() : location()
       if (dest.clear) {
-        if (multi !== (dest.refs ? 1 : 0)) bad(r)
+        if (cursor.multi !== (dest.refs ? 1 : 0)) bad(r)
         emit('clear', {dest})
       } else {
         if (
@@ -1132,7 +616,7 @@ export function compile(modules, id, a = analyze(modules), graph = new Map()) {
         need('=')
         const value = expr()
         if (
-          multi !== (dest.refs ? 1 : 0) + (dest.refs && value.refs ? 1 : 0) ||
+          cursor.multi !== (dest.refs ? 1 : 0) + (dest.refs && value.refs ? 1 : 0) ||
           value.clear ||
           (value.refs && value.shape !== dest.shape)
         )
@@ -1140,9 +624,9 @@ export function compile(modules, id, a = analyze(modules), graph = new Map()) {
         emit('assign', {dest, value})
       }
     }
-    if (i !== t.length) bad(r, t[i])
+    if (cursor.i !== t.length) bad(r, t[cursor.i])
     if (stack.at(-1)?.loop === 'select' && !stack.at(-1).seen && t[0].k !== 'select') bad(r, t[0])
-    if (multi && !['assign', 'clear'].includes(code.at(-1)?.op)) bad(r, t[0])
+    if (cursor.multi && !['assign', 'clear'].includes(code.at(-1)?.op)) bad(r, t[0])
   }
   if (stack.length || withs.length) bad(rows[p.end])
   for (const c of code)

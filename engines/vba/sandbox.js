@@ -50,7 +50,7 @@ function compile(modules,id,a=analyze(modules),graph=new Map){
  const eat=k=>h[j]?.k===k&&!!++j,want=k=>{if(!eat(k))bad(rows[p.line])},type=()=>{const k=h[j++]?.k;if(!defaults.has(k))bad(rows[p.line]);return k}
  if(m.kind!=='Standard'||!p.end||!['sub','function'].includes(p.kind))bad(rows[p.line])
  want(p.kind);j++
- if(eat('('))if(!eat(')')){do{const optional=eat('optional'),byRef=!eat('byval');if(byRef)eat('byref');const x=h[j++];if(x?.type!=='id'||x.def==null||slots.has(x.k))bad(rows[p.line]);const kind=eat('as')?type():'variant';let fallback=null;if(optional){if(eat('=')){const d=h[j++];fallback=d?.k==='true'||d?.k==='false'?val('Boolean',d.k==='true'):/^\d+(\.\d+)?$/.test(d?.text)?num(+d.text):d?.text?.startsWith('"')?str(d.text.slice(1,-1).replaceAll('""','"')):bad(rows[p.line])}else if(kind!=='variant')fallback=defaults.get(kind);else bad(rows[p.line])}params.push({name:x.k,byRef,kind,fallback});slots.set(x.k,{id:x.def,kind,lo:0,values:[defaults.get(kind)]})}while(eat(','));want(')')}
+ if(eat('('))if(!eat(')')){do{const optional=eat('optional'),byRef=!eat('byval');if(byRef)eat('byref');const x=h[j++];if(x?.type!=='id'||x.def==null||slots.has(x.k))bad(rows[p.line]);const array=eat('(');if(array){want(')');if(!byRef||optional)bad(rows[p.line])}const kind=eat('as')?type():'variant';let fallback=null;if(optional){if(eat('=')){const d=h[j++];fallback=d?.k==='true'||d?.k==='false'?val('Boolean',d.k==='true'):/^\d+(\.\d+)?$/.test(d?.text)?num(+d.text):d?.text?.startsWith('"')?str(d.text.slice(1,-1).replaceAll('""','"')):bad(rows[p.line])}else if(kind!=='variant')fallback=defaults.get(kind);else bad(rows[p.line])}params.push({name:x.k,byRef,kind,fallback,array});slots.set(x.k,{id:x.def,kind,array,dynamic:array,lo:0,values:array?[]:[defaults.get(kind)]})}while(eat(','));want(')')}
  if(p.kind==='function'){if(eat('as'))ret=type();if(slots.has(p.k))bad(rows[p.line]);slots.set(p.k,{id:p.id,kind:ret,lo:0,values:[defaults.get(ret)]})}
  if(j!==h.length||!graph.size&&(p.kind!=='sub'||params.length))bad(rows[p.line])
  if(rows[p.end].t.map(x=>x.k).join(' ')!=='end '+p.kind)bad(rows[p.end])
@@ -102,9 +102,10 @@ function compile(modules,id,a=analyze(modules),graph=new Map){
   let i=0;const peek=()=>t[i]?.k,take=k=>peek()===k?(i++,true):false,need=k=>{if(!take(k))bad(r,t[i])},next=()=>t[i++]||bad(r),literal=()=>{const x=next();if(x.type!=='string')bad(r,x);return x.text.slice(1,-1).replaceAll('""','"')}
   const span={mi:p.mi,line:r.line+1,col:t[0].col+1,end:t.findLast(x=>x.line===r.line).col+t.findLast(x=>x.line===r.line).text.length},emit=(op,data={})=>code.push({op,span,...data})
   const proc=x=>{const d=x?.type==='id'&&a.defs[x.def];return d&&['sub','function'].includes(d.kind)?d:null}
+  const qualified=()=>{if(t[i+1]?.k!=='.'||slots.has(peek()))return null;const d=a.procs.find(x=>modules[x.mi].name.toLowerCase()===peek()&&x.label.toLowerCase()===t[i+2]?.k&&['sub','function'].includes(x.kind));if(d&&d.mi!==p.mi&&a.rows[d.mi][d.line].t[0].k==='private')bad(r,t[i+2]);return d}
   function call(d,bare){
    const u=compile(modules,d.id,a,graph),args=[]
-   const one=()=>{const forced=peek()==='(',param=u.params[args.length];if(!param)bad(r,t[i]);const e=expr(),ref=param.byRef&&!forced&&e.op==='local'&&!slots.get(e.name).const;if(ref&&(e.field||slots.get(e.name).kind!==param.kind))bad(r,t[i-1]);args.push({e,ref,...param})}
+   const one=()=>{const forced=peek()==='(',param=u.params[args.length];if(!param)bad(r,t[i]);if(param.array){const x=next(),s=slots.get(x?.k);if(forced||!s?.array||s.kind!==param.kind)bad(r,t[0]);args.push({...param,array:x.k,name:param.name});return}const e=expr(),ref=param.byRef&&!forced&&e.op==='local'&&!slots.get(e.name).const;if(ref&&(e.field||slots.get(e.name).kind!==param.kind))bad(r,t[i-1]);args.push({e,ref,...param})}
    if(bare){if(peek())do one();while(take(','))}else if(take('('))if(!take(')')){do one();while(take(','));need(')')}
    while(args.length<u.params.length&&u.params[args.length].fallback)args.push({...u.params[args.length],e:u.params[args.length].fallback,ref:false})
    if(args.length!==u.params.length)bad(r,t[0])
@@ -154,6 +155,7 @@ function compile(modules,id,a=analyze(modules),graph=new Map){
    const skip=peek()==='application'&&t[i+1]?.k==='.'?2:0
    if(t[i+skip]?.k==='worksheetfunction'){i+=skip+1;need('.');const name=next().k;if(!Object.hasOwn(aggregates,name))bad(r,t[i-1]);need('(');if(!isCell())bad(r,t[i]);const range=cell(true);need(')');return {op:'aggregate',name,range}}
    if(peek()==='rows'&&t[i+1]?.k==='.'&&t[i+2]?.k==='count'){i+=3;return num(1048576)}
+   const other=qualified();if(other){if(other.kind!=='function')bad(r,x);i+=3;return call(other)}
    const d=proc(x);if(d?.kind==='function'&&!(d.id===p.id&&t[i+1]?.k!=='(')){i++;return call(d)}
    const e=location();if(slots.get(e.name).collection){need('.');need('count');e.op='count'}return e
   }
@@ -168,7 +170,8 @@ function compile(modules,id,a=analyze(modules),graph=new Map){
    if(slot.kind==='range'){if(!isCell())bad(r,t[i]);emit('setrange',{name:x.k,range:cell(true)})}
    else{let sheet=null;const book=take('thisworkbook');if(book)need('.');if(take('worksheets')||take('sheets')){need('(');sheet=literal();need(')')}else if(book||!take('activesheet'))bad(r,t[0]);emit('setsheet',{name:x.k,sheet})}}
   else if(slots.get(peek())?.dynamic&&t[i+1]?.k==='='&&t[i+2]?.k==='split'){const x=next();i+=2;if(!['string','variant'].includes(slots.get(x.k).kind))bad(r,x);need('(');const text=expr();need(',');const sep=expr();need(')');emit('split',{name:x.k,text,sep})}
-  else if(take('call')){const d=proc(next());if(!d)bad(r,t[1]);emit('call',{value:call(d)})}
+  else if(qualified()){const d=qualified();i+=3;emit('call',{value:call(d,true)})}
+  else if(take('call')){let d=qualified();if(d)i+=3;else d=proc(next());if(!d)bad(r,t[1]);emit('call',{value:call(d)})}
   else if(proc(t[0])&&t[1]?.k!=='='){const d=proc(next());emit('call',{value:call(d,true)})}
   else if(take('exit')){const word=peek();if(word==='for'||word==='do'){i++;const loop=stack.findLast(x=>word==='for'?typeof x==='number':x.loop==='do');if(loop==null)bad(r,t[0]);emit('jump');(word==='for'?code[loop].exits??=[]:loop.exits).push(code.length-1)}else{need(p.kind);emit('exit')}}
   else if(peek()==='do'||peek()==='while'){const word=next().k,block={loop:word,start:code.length,test:null,exits:[]};const mode=word==='while'?'while':take('while')?'while':take('until')?'until':null;if(mode){emit('if',{value:expr(),until:mode==='until'});block.test=code.length-1}stack.push(block)}
@@ -271,7 +274,7 @@ export function simulate({modules,id,snapshot,pauseAt}){
    return book.cell(e.sheet,ref,v,current)
   }
   function call({u,args}){
-   const passed=args.map(a=>{if(a.ref){const [s,base]=at(a.e);return [a.name,{kind:a.kind,values:s.values,base,lo:0}]}return [a.name,{kind:a.kind,values:[cast(a.kind,account(read(a.e)))],lo:0}]}),here=current
+   const passed=args.map(a=>{if(a.array)return [a.name,frame.get(a.array)];if(a.ref){const [s,base]=at(a.e);return [a.name,{kind:a.kind,values:s.values,base,lo:0}]}return [a.name,{kind:a.kind,values:[cast(a.kind,account(read(a.e)))],lo:0}]}),here=current
    const result=invoke(u,passed,depth+1);current=here;return result
   }
   function apply(name,[v,...rest]){
@@ -351,7 +354,7 @@ export function simulate({modules,id,snapshot,pauseAt}){
     if(c.op==='setrange'){const range=resolve(c.range),refs=range.refs??[range.ref];if(refs.length>1)throw Error('Unsupported multi-cell Set');frame.get(c.name).values[0]={sheet:range.sheet??book.active,ref:refs[0]}}
     if(c.op==='handler'){resume=c.resume;handler=c.to??null;active=false;err=0}
     if(c.op==='resume'){if(!active)throw Error('Unsupported Resume without an error');active=false;err=0;if(c.to!=null)pc=c.to-1;else{if(['for','next','if','select'].includes(code[failed].op))throw Error('Unsupported Resume into a block test');pc=c.next?failed:failed-1}}
-    if(c.op==='redim'){const s=frame.get(c.name),lo=read(c.lo).value,hi=read(c.hi).value,size=hi-lo+1;if(!Number.isInteger(lo)||!Number.isInteger(hi)||size<1||size>4097)fault(9);if(c.preserve&&s.values.length&&lo!==s.lo)fault(9);used+=32*size;if(used>16777216)throw Error('Memory budget');s.values=Array.from({length:size},(_,k)=>(c.preserve&&s.values[k])||defaults.get(s.kind));s.lo=lo}
+    if(c.op==='redim'){const s=frame.get(c.name);if(!s.dynamic)throw Error('Unsupported ReDim of a fixed array');const lo=read(c.lo).value,hi=read(c.hi).value,size=hi-lo+1;if(!Number.isInteger(lo)||!Number.isInteger(hi)||size<1||size>4097)fault(9);if(c.preserve&&s.values.length&&lo!==s.lo)fault(9);used+=32*size;if(used>16777216)throw Error('Memory budget');s.values=Array.from({length:size},(_,k)=>(c.preserve&&s.values[k])||defaults.get(s.kind));s.lo=lo}
     if(c.op==='clear'){const dest=resolve(c.dest);for(const ref of dest.refs??[dest.ref])cell({...dest,ref,refs:null},account({...empty}))}
     if(c.op==='assign'){const dest=resolve(c.dest),value=resolve(c.value),refs=dest.refs;if(value.refs&&(!refs||value.shape!==dest.shape))throw Error('Unsupported range shape');if(refs){const all=value.refs?value.refs.map(ref=>account(cell({...value,ref,refs:null}))):null,one=all?null:account(read(value));refs.forEach((ref,k)=>cell({...dest,ref,refs:null},all?all[k]:account({...one})))}else{const v=account(read(value));({cell,member}[dest.op]??local)(dest,v)}}
     if(c.op==='if'&&truth(read(c.value))===!!c.until)pc=c.else-1

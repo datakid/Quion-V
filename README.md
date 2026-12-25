@@ -35,7 +35,7 @@ Run a procedure in Sandbox, choose Save test, then Run test with that file to co
 
 Entry is a parameterless standard-module Sub. Unsupported code is refused or stops the run, with nothing written to the source file. No native equivalence is claimed.
 
-- Procedures: Sub and Function, scalar ByRef/ByVal, Optional with literal defaults, recursion to 64 frames.
+- Procedures: Sub and Function, scalar ByRef/ByVal, array parameters, module-qualified calls, Optional with literal defaults, recursion to 64 frames.
 - Flow: If, Select Case, For/Step, For Each, Do, While, Exit, GoTo, On Error, Resume, With.
 - Data: scalars, one-dimension arrays with ReDim, Collection, data-only classes, local and module variables and constants.
 - Workbook: Range, Cells, Offset, Resize, sheet and range variables, block fill, copy and clear, last row, counts.
@@ -48,4 +48,4 @@ Known differences from Excel:
 - Format handles four numeric masks with en-US separators.
 - End(xlUp) does not consider hidden rows, and formulas are not recalculated.
 - MsgBox is recorded as output, and Application screen, event and alert flags are ignored.
-- Not supported: array or object parameters, module-qualified calls, methods, class lifecycle, watches and breakpoints.
+- Not supported: object parameters, methods, class lifecycle, watches and breakpoints.

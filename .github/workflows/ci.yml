@@ -13,6 +13,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: npm install --no-save --no-package-lock playwright@1.56.1
+      - run: npm install --no-save --no-package-lock playwright@1.56.1 eslint@9.30.0 prettier@3.6.2
+      - run: npx eslint .
+      - run: npx prettier --check engines apps/v/*.js scripts eslint.config.js tests.js
       - run: npx playwright install --with-deps chromium
       - run: node scripts/test.mjs

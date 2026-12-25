@@ -1,107 +1,471 @@
-import {makeTest,readTest,observe,mismatches,withInputs} from './engines/vba/bench.js'
+import {makeTest, readTest, observe, mismatches, withInputs} from './engines/vba/bench.js'
 import {sample} from './apps/v/sample.js'
 import {snapshot} from './apps/v/snapshot.js'
 import {Runtime} from './packages/kit-runtime/index.js'
 import {zipFiles} from './packages/kit-io/index.js'
 import {traverse} from './packages/kit-io/container.js'
-import {inflate,extract} from './engines/vba/extract.js'
-import {analyze,rename} from './engines/vba/analyze.js'
-const results=document.querySelector('#results'),runtime=new Runtime(new URL('./engines/vba/worker.js',import.meta.url)),s=sample()
-function log(t){console.log(t);results.textContent+=t+'\n'}
-async function test(name,fn){try{if(!await fn())throw Error('unexpected result');log('PASS '+name)}catch(e){log('FAIL '+name+': '+e)}}
-const run=(modules,id=0,pauseAt)=>runtime.request('fixtures',1,{modules,id,pauseAt,snapshot:s.book},{engine:'vba',operation:'simulate'})
-const fixture=async body=>(await extract([new File(['Attribute VB_Name = "Demo"\r\nOption Explicit\nSub Main()\n'+body+'\nEnd Sub'],'demo.bas')])).modules
-await test('MS-OVBA literal and copy',()=>new TextDecoder().decode(inflate(Uint8Array.of(1,5,176,8,65,66,67,0,32)))==='ABCABC')
-await test('source mapping and ZIP',async()=>{const [m]=await fixture('Dim x As Long');return m.map[0]===null&&m.map[1]===1&&m.eols.length===2&&(await traverse(zipFiles(new Map([[m.path,m.bytes]])))).get(m.path).every((x,i)=>x===m.bytes[i])})
-await test('findings and call edges',()=>{const a=analyze(s.modules);return a.findings.length===3&&a.calls.some(c=>c.label.includes('RefreshReport → BuildReport')&&c.target===0)})
-await test('definitions, scoped rename and comment preservation',async()=>{const modules=await fixture("Dim x As Long\nX = 1 ' x"),a=analyze(modules);return rename(a,modules[0],a.defs[1],'vTotal')[3]==="vTotal = 1 ' x"})
-await test('explicit sample run and immutable input',async()=>{const r=await run(s.modules);return r.diff.length===2&&r.output[0].value===6100&&!s.book.sheets.get('Sales').has('F2')})
-await test('step replay',async()=>{const r=await run(s.modules,0,2);return r.steps===2&&r.status==='Paused'&&r.span.line===7})
-await test('unsupported node refuses before writes',async()=>{try{await run(await fixture('Range("A1").Value = 5\nUnknownThing 2'))}catch(e){return String(e).includes('UnknownThing at Demo:4:1')}})
-await test('array, collection and error state',async()=>{const r=await run(await fixture('Dim a(1 To 2) As Long\nDim c As New Collection\na(1) = 3\nc.Add a(1)\nDebug.Print c.Count\nOn Error Resume Next\nDebug.Print a(3)\nDebug.Print Err.Number'));return r.output[0].value===1&&r.output[1].value===9})
-await test('sparse snapshot and formula cache',()=>{const p=new Map([['xl/workbook.xml','<workbook xmlns:r="x"><sheet name="Q" r:id="x"/></workbook>'],['xl/_rels/workbook.xml.rels','<Relationships><Relationship Id="x" Target="worksheets/sheet1.xml"/></Relationships>'],['xl/worksheets/sheet1.xml','<sheet><c r="A9"><f>1+1</f><v>2</v></c><c r="A10"><f>1</f></c></sheet>']].map(([k,s])=>[k,new TextEncoder().encode(s)])),b=snapshot(p),c=b.sheets.get(b.active);return c.get('A9').value===2&&!c.has('A8')&&c.get('A10').type==='Uncached'})
-await test('class fields and typed defaults',async()=>{const modules=await fixture('Dim item As New Record\nitem.total = item.Total + 5\nDebug.Print item.Total');modules.push((await extract([new File(['Public Total As Long'],'Record.cls')])).modules[0]);return (await run(modules)).output[0].value===5})
-await test('step budget',async()=>{try{await run(await fixture('Dim i As Long\nFor i = 1 To 300000\nNext i'))}catch(e){return String(e).includes('Step budget')}})
-await test('cancellation',async()=>{const pending=run(s.modules);runtime.cancel();try{await pending}catch(e){return e.message==='Cancelled'}})
-import CFB from './vendor/cfb.mjs'
-function container(book){
- const bytes=s=>[...new TextEncoder().encode(s)],rec=(id,b=[])=>[id,0,b.length,0,0,0,...b]
- function literal(b){const stream=[];for(let i=0;i<b.length;i+=8)stream.push(0,...b.slice(i,i+8));return Uint8Array.of(1,stream.length-1,176,...stream)}
- const c=CFB.utils.cfb_new(),add=(p,b)=>CFB.utils.cfb_add(c,p,b),name=bytes('Report')
- add('PROJECT',Uint8Array.from(bytes('ID="fixture"\r\nModule=Report\r\n')))
- add('VBA/dir',literal([...rec(3,[228,4]),...rec(22,bytes('Example')),...rec(15,[1,0]),...rec(19,[0,0]),...rec(25,name),...rec(26,name),...rec(49,[0,0,0,0]),...rec(33),...rec(43)]))
- add('VBA/Report',literal(bytes('Option Explicit\r\n')))
- const parts=new Map([['_rels/.rels',`<Relationships><Relationship Type="fixture/officeDocument" Target="xl/${book}"/></Relationships>`],['xl/'+book,'<workbook/>'],['xl/_rels/'+book+'.rels','<Relationships><Relationship Type="http://schemas.microsoft.com/office/2006/relationships/vbaProject" Target="vbaProject.bin"/></Relationships>'],['[Content_Types].xml','<Types><Default Extension="bin" ContentType="application/vnd.ms-office.vbaProject"/></Types>'],['xl/vbaProject.bin',new Uint8Array(CFB.write(c,{type:'array'}))]])
- return new File([zipFiles(parts)],'synthetic.bin')
+import {inflate, extract} from './engines/vba/extract.js'
+import {analyze, rename} from './engines/vba/analyze.js'
+const results = document.querySelector('#results'),
+  runtime = new Runtime(new URL('./engines/vba/worker.js', import.meta.url)),
+  s = sample()
+function log(t) {
+  console.log(t)
+  results.textContent += t + '\n'
 }
-for(const book of ['workbook.xml','workbook.bin'])await test('synthetic package '+book,async()=>{const p=await extract([container(book)]);return p.modules[0].visible[0]==='Option Explicit'&&p.refs[0]==='Example'})
-const check=modules=>runtime.request('fixtures',1,{modules,id:0},{engine:'vba',operation:'preflight'})
-await test('sample preflight without simulation',async()=>{const r=await check(s.modules);return !r.refusal&&r.members.filter(x=>x.label==='Value').length===3&&!r.history})
-await test('preflight reports unsupported member',async()=>{const r=await check(await fixture('Range("A1").Clear'));return r.refusal.includes('Clear')&&r.members.some(x=>x.label==='Clear')})
-await test('repeated writes collapse to no change',async()=>{const r=await run(await fixture('Range("A1").Value = 1\nRange("A1").Value = Empty'));return !r.diff.length&&r.history.length===2&&r.history[1].before.value===1})
-const branch=async n=>(await run(await fixture('Dim n As Long\nn = '+n+'\nIf n > 10 Then\nDebug.Print "high"\nElseIf n = 5 Then\nDebug.Print "five"\nElse\nDebug.Print "low"\nEnd If\nDebug.Print n'))).output.map(x=>x.value).join()
-await test('block If branches',async()=>await branch(11)==='high,11'&&await branch(5)==='five,5'&&await branch(1)==='low,1')
-await test('If inside For',async()=>(await run(await fixture('Dim i As Long\nDim s As Long\nFor i = 1 To 4\nIf i <> 2 Then\ns = s + i\nEnd If\nNext i\nDebug.Print s'))).output[0].value===8)
-await test('unbalanced If refuses',async()=>!!(await check(await fixture('If True Then\nDebug.Print 1'))).refusal)
-const source=async code=>(await extract([new File(['Attribute VB_Name = "Demo"\nOption Explicit\n'+code],'demo.bas')])).modules
-const printed=async code=>(await run(await source(code))).output.map(x=>x.value).join()
-await test('ByRef, ByVal and forced copy',async()=>await printed('Sub Main()\nDim n As Long\nBump n\nCall Keep(n)\nBump (n)\nDebug.Print n\nEnd Sub\nSub Bump(x As Long)\nx = x + 1\nEnd Sub\nSub Keep(ByVal x As Long)\nx = 99\nEnd Sub')==='1')
-await test('recursive function and Exit',async()=>await printed('Sub Main()\nDebug.Print Fact(5)\nEnd Sub\nFunction Fact(ByVal n As Long) As Long\nIf n <= 1 Then\nFact = 1\nExit Function\nEnd If\nFact = n * Fact(n - 1)\nEnd Function')==='120')
-await test('callee error reaches caller handler',async()=>await printed('Sub Main()\nOn Error Resume Next\nBoom\nDebug.Print Err.Number\nEnd Sub\nSub Boom()\nDebug.Print 1 / 0\nEnd Sub')==='11')
-await test('unsupported callee refuses before writes',async()=>(await check(await source('Sub Main()\nRange("A1").Value = 1\nBad\nEnd Sub\nSub Bad()\nUnknownThing\nEnd Sub'))).refusal.includes('UnknownThing'))
-await test('runaway recursion stops',async()=>{try{await printed('Sub Main()\nMain\nEnd Sub')}catch(e){return String(e).includes('Stack limit')}})
-await test('logical operators and precedence',async()=>await printed('Sub Main()\nDebug.Print Not 1 = 2 And 3 > 2\nDebug.Print True Or False And False\nEnd Sub')==='true,true')
-const refused=async body=>!!(await check(await source('Sub Main()\n'+body+'\nEnd Sub'))).refusal
-await test('continuations and colon statements',async()=>await printed('Sub Main()\nDim n As Long: n = 1 + _\n  2 + _\n  3: Debug.Print n\nEnd Sub')==='6')
-await test('labels, single-line If and continued comments refuse',async()=>await refused('GoTo Nowhere')&&await refused('If True Then: Debug.Print 1\nEnd If')&&await refused("' note _\nDebug.Print 1"))
-await test('block fill, copy and clear',async()=>{const x=await run(await source('Sub Main()\nRange("A1:B2").Value = 7\nRange("C1:D2").Value = Range("A1:B2").Value\nRange("A1:B2").ClearContents\nDebug.Print Range("D2").Value\nEnd Sub'));return x.output[0].value===7&&x.diff.length===4})
-await test('unsafe block uses refuse',async()=>await refused('Debug.Print Range("A1:B2").Value')&&await refused('Range("A1:B2").Value = Range("C1:C2").Value')&&await refused('Range("A1").Value = Range("C1:C2").Value'))
-await test('saved test round trip and mismatch',async()=>{const book=s.book,first={result:await run(s.modules)},file=JSON.stringify(await makeTest(s.modules,'M','P',book,first)),t=readTest(file);return !mismatches(t.expected,observe(first)).length&&mismatches({...t.expected,err:5},observe(first)).length===1})
-await test('invalid test file refused',async()=>{try{readTest('{"format":"x"}')}catch{return true}})
-await test('Do, While and Exit loops',async()=>await printed('Sub Main()\nDim n As Long\nDo While n < 3\nn = n + 1\nLoop\nDo\nn = n + 1\nLoop Until n >= 5\nWhile n < 7\nn = n + 1\nWend\nDo\nn = n + 1\nIf n = 10 Then\nExit Do\nEnd If\nLoop\nFor n = n To 20\nExit For\nNext\nDebug.Print n\nEnd Sub')==='10')
-await test('endless loop stops and mismatched loop refuses',async()=>{let stopped=false;try{await printed('Sub Main()\nDo\nLoop\nEnd Sub')}catch(e){stopped=String(e).includes('Step budget')}return stopped&&await refused('Do\nWend')&&await refused('Exit For')})
-await test('For Step and single-line If',async()=>await printed('Sub Main()\nDim i As Long\nDim s As Long\nFor i = 5 To 1 Step -2\nIf i = 3 Then s = s + 10 Else s = s + i\nNext\nDebug.Print s\nEnd Sub')==='16')
-await test('Select Case',async()=>await printed('Sub Main()\nDim i As Long\nFor i = 1 To 5\nSelect Case i\nCase 1, 2\nDebug.Print "a"\nCase 3 To 4\nDebug.Print "b"\nCase Is > 4\nDebug.Print "c"\nCase Else\nDebug.Print "d"\nEnd Select\nNext\nEnd Sub')==='a,a,b,b,c')
-await test('string functions',async()=>await printed('Sub Main()\nDebug.Print UCase(Left("abc", 2)) & Mid("hello", 2, 3) & Right("xyz", 1) & Len(Trim("  q "))\nEnd Sub')==='ABellz1')
-await test('single-line If with colon refuses',async()=>await refused('If True Then Debug.Print 1: Debug.Print 2'))
-await test('Mod, integer division, power and precedence',async()=>await printed('Sub Main()\nDebug.Print 17 \\ 5 & "," & 17 Mod 5 & "," & -2 ^ 2 & "," & 2 + 7 Mod 4 * 2\nEnd Sub')==='3,2,-4,9')
-await test('Const, MsgBox and numeric functions',async()=>await printed('Sub Main()\nConst K As Long = 4\nMsgBox Abs(-K) + Int(2.5) + Fix(2.5)\nEnd Sub')==='8')
-await test('Const is read only',async()=>await refused('Const K = 1\nK = 2'))
-await test('For Each over a range and last row',async()=>await printed('Sub Main()\nDim c As Range\nDim s As Long\nRange("A1:A3").Value = 2\nFor Each c In Range("A1:A3")\nc.Value = c.Value * 3\ns = s + c.Value\nNext c\nDebug.Print s & "," & Cells(Rows.Count, 1).End(xlUp).Row\nEnd Sub')==='18,3')
-await test('CLng rounds to even and CStr',async()=>await printed('Sub Main()\nDebug.Print CStr(CLng(2.5)) & CStr(CLng(3.5))\nEnd Sub')==='24')
-await test('With blocks and Offset',async()=>await printed('Sub Main()\nWith Range("A1")\n.Value = 4\n.Offset(1, 0).Value = .Value + 1\nEnd With\nDebug.Print Cells(1, 1).Offset(1, 0).Value\nEnd Sub')==='5')
-await test('InStr and Replace',async()=>await printed('Sub Main()\nDebug.Print InStr("banana", "na") & InStr(4, "banana", "na") & Replace("a-b-c", "-", "+")\nEnd Sub')==='35a+b+c')
-await test('With on a variable target refuses',async()=>await refused('Dim i As Long\nWith Cells(i, 1)\nEnd With'))
-await test('module Const, constants and implicit Value',async()=>(await run(await source('Private Const K As Long = 3\nSub Main()\nApplication.ScreenUpdating = False\nRange("A1") = K\nCells(2, 1) = Range("A1") + 1\nDebug.Print Cells(2, 1) & vbTab & "x"\nApplication.ScreenUpdating = True\nEnd Sub'))).output[0].value==='4\tx')
-await test('WorksheetFunction and helpers',async()=>await printed('Sub Main()\nRange("A1:A3") = 2\nDebug.Print WorksheetFunction.Sum(Range("A1:A3")) & Application.WorksheetFunction.CountA(Range("A1:A4")) & IIf(IsEmpty(Range("B1")), "e", "f") & Round(2.5) & Sqr(9)\nEnd Sub')==='63e23')
-await test('dynamic Range addresses',async()=>await printed('Sub Main()\nDim i As Long\nDim c As Range\nDim s As Long\nFor i = 1 To 3\nRange("A" & i).Value = i\nNext\ni = 3\nFor Each c In Range("A1:A" & i)\ns = s + c.Value\nNext\nRange("B1:B" & i) = 2\nDebug.Print s & WorksheetFunction.Sum(Range("B1:B" & i))\nRange("A1:B" & i).ClearContents\nDebug.Print IsEmpty(Range("B" & i))\nEnd Sub')==='66,true')
-await test('Optional parameters',async()=>await printed('Sub Main()\nDebug.Print F(1) & F(1, 5)\nEnd Sub\nFunction F(ByVal a As Long, Optional ByVal b As Long = 2) As Long\nF = a + b\nEnd Function')==='36')
-await test('ReDim Preserve and bounds',async()=>await printed('Sub Main()\nDim a() As Long\nReDim a(1)\na(1) = 7\nReDim Preserve a(3)\nDebug.Print a(1) & UBound(a) & LBound(a)\nEnd Sub')==='730')
-await test('Range from corners',async()=>await printed('Sub Main()\nRange(Cells(1, 1), Cells(3, 1)).Value = 2\nDebug.Print WorksheetFunction.Sum(Range(Cells(1, 1), Cells(3, 1)))\nEnd Sub')==='6')
-await test('error handler labels and Resume',async()=>await printed('Sub Main()\nOn Error GoTo Fail\nDebug.Print 1 / 0\nDebug.Print "after"\nExit Sub\nFail:\nDebug.Print Err.Number\nResume Next\nEnd Sub')==='11,after')
-await test('worksheet and range variables',async()=>await printed('Sub Main()\nDim ws As Worksheet\nDim r As Range\nSet ws = ActiveSheet\nws.Range("A1").Value = 4\nWith ws\n.Cells(2, 1).Value = 5\nEnd With\nSet r = ws.Range("A2")\nDebug.Print r.Value + ws.Cells(1, 1).Value & ws.Cells(Rows.Count, 1).End(xlUp).Row\nEnd Sub')==='92')
-await test('Split, Join, For Each arrays and sheets',async()=>await printed('Sub Main()\nDim a() As String\nDim v As Variant\nDim out As String\nDim ws As Worksheet\na = Split("x,y,z", ",")\nFor Each v In a\nout = out & v\nNext\nFor Each ws In Worksheets\nout = out & Worksheets.Count\nNext ws\nDebug.Print out & Join(a, "-") & Chr(65) & Asc("a") & StrReverse("ab")\nEnd Sub')==='xyz1x-y-zA97ba')
-await test('range Row, Column and Address',async()=>await printed('Sub Main()\nDim c As Range\nSet c = Range("B3")\nDebug.Print c.Row & c.Column & c.Address\nEnd Sub')==='32$B$3')
-await test('multiple Dim and module variables',async()=>(await run(await source('Private total As Long\nSub Main()\nDim i As Long, a(1 To 2) As Long, b\nFor i = 1 To 3\nAdd i\nNext\nb = total\nDebug.Print b\nEnd Sub\nSub Add(ByVal n As Long)\ntotal = total + n\nEnd Sub'),1)).output[0].value===6)
-await test('loops over a few thousand rows finish',async()=>await printed('Sub Main()\nDim i As Long, s As Long\nFor i = 1 To 5000\nRange("A" & i).Value = i\ns = s + Range("A" & i).Value\nNext\nDebug.Print s\nDebug.Print WorksheetFunction.Average(Range("A1:A3"))\nEnd Sub')==='12502500,2')
-await test('string order, Like, StrComp and Format',async()=>await printed('Sub Main()\nDebug.Print ("a" < "b") & ("AB12" Like "A?##") & ("x.y" Like "[!a-w].*") & StrComp("b", "a") & Format(1234.5, "#,##0.00")\nEnd Sub')==='TrueTrueTrue11,234.50')
-await test('Resize and range counts',async()=>await printed('Sub Main()\nDim n As Long\nn = 3\nRange("B2").Resize(n, 2).Value = 1\nDebug.Print WorksheetFunction.Sum(Range("B2").Resize(n, 2)) & Range("A1:C4").Rows.Count & Range("A1:C4").Columns.Count & Range("A1:C4").Count\nEnd Sub')==='64312')
-await test('Empty, Boolean and string operands follow VBA',async()=>await printed('Sub Main()\nDim b As Boolean\nDebug.Print (Range("Z9").Value + 1) & ("a" + "b") & (True + 2) & b & (0.1 + 0.2) & "|"\nEnd Sub')==='1ab1False0.3|')
-await test('numeric string arithmetic refuses instead of erroring',async()=>{try{await printed('Sub Main()\nOn Error Resume Next\nDebug.Print "5" + 1\nEnd Sub')}catch(e){return String(e).includes('numeric string')}})
-await test('assignment converts like VBA',async()=>await printed('Sub Main()\nDim n As Long\nDim s As String\nDim b As Boolean\nn = Range("Z9").Value\ns = 2.5\nb = 3\nDebug.Print n & "|" & s & "|" & b\nn = 2.5\ns = n\nn = 3.5\nDebug.Print s & n\nEnd Sub')==='0|2.5|True,24')
-await test('integer division and Mod round operands first',async()=>await printed('Sub Main()\nDebug.Print (7.5 \\ 2) & (7.5 Mod 3)\nEnd Sub')==='42')
-await test('array parameters are shared by reference',async()=>await printed('Sub Main()\nDim a() As Long\nReDim a(1)\nFill a\nDebug.Print a(0) & a(3)\nEnd Sub\nSub Fill(x() As Long)\nReDim Preserve x(3)\nx(0) = 4\nx(3) = 5\nEnd Sub')==='45')
-await test('module-qualified calls respect Private',async()=>{const two=async body=>(await extract([new File(['Attribute VB_Name = "Demo"\nSub Main()\n'+body+'\nEnd Sub'],'a.bas'),new File(['Attribute VB_Name = "Tools"\nFunction Twice(ByVal n As Long) As Long\nTwice = n * 2\nEnd Function\nSub Say()\nDebug.Print 1\nEnd Sub\nPrivate Sub Hidden()\nEnd Sub'],'b.bas')])).modules;const ok=(await run(await two('Debug.Print Tools.Twice(4)\nTools.Say\nCall Tools.Say'))).output.map(x=>x.value).join();return ok==='8,1,1'&&!!(await check(await two('Tools.Hidden'))).refusal})
-await test('Worksheet and Range parameters',async()=>await printed('Sub Main()\nDim ws As Worksheet\nFor Each ws In Worksheets\nFill ws, ws.Range("A1")\nNext\nFill ActiveSheet, Range("B1")\nDebug.Print Range("A1").Value & Range("B1").Value\nEnd Sub\nSub Fill(ByVal target As Worksheet, spot As Range)\nspot.Value = 7\ntarget.Range("C1").Value = spot.Value\nEnd Sub')==='77')
-await test('Debug.Print lists and Val',async()=>await printed('Sub Main()\nDebug.Print "n"; 5, "x"\nDebug.Print Val(" 12.5abc") + Val("x")\nEnd Sub')==='n 5           x,12.5')
-await test('exact Match, VLookup, CountIf and SumIf',async()=>await printed('Sub Main()\nRange("A1").Value = "Ann"\nRange("A2").Value = "Bob"\nRange("B1:B2").Value = 5\nDebug.Print WorksheetFunction.Match("bob", Range("A1:A2"), 0) & WorksheetFunction.VLookup("Ann", Range("A1:B2"), 2, False) & WorksheetFunction.CountIf(Range("A1:A2"), "ann") & WorksheetFunction.SumIf(Range("A1:A2"), "Bob", Range("B1:B2"))\nOn Error Resume Next\nDebug.Print WorksheetFunction.Match("Zed", Range("A1:A2"), 0)\nDebug.Print Err.Number\nEnd Sub')==='2515,1004')
-await test('End in every direction, column letters and properties',async()=>{const got=await printed('Sub Main()\nDim ws As Worksheet\nSet ws = ActiveSheet\nws.Range("A1:A3").Value = 1\nws.Cells(ws.Rows.Count, "A").End(xlUp).Offset(1, 0).Value = 9\nDebug.Print ws.Range("A1").End(xlDown).Row & ws.Cells(1, Columns.Count).End(xlToLeft).Column & ws.Cells(2, "A").Address & Range("A9").End(xlUp).Value & Application.Sum(ws.Range("A1:A4"))\nEnd Sub');if(got!=='43$A$2912')throw Error('got '+got);return true})
-await test('Static and Enum',async()=>(await run(await source('Enum Color\nRed\nGreen = 5\nBlue\nEnd Enum\nSub Main()\nTick\nTick\nDebug.Print Red + Green + Blue\nEnd Sub\nSub Tick()\nStatic n As Long\nn = n + 1\nDebug.Print n\nEnd Sub'))).output.map(x=>x.value).join()==='1,2,11')
-await test('formatting is skipped and reported',async()=>{const x=await run(await source('Sub Main()\nApplication.Calculation = xlCalculationManual\nRange("A1").Value = 3\nRange("A1").Font.Bold = True\nWith Range("A1").Interior\n.Color = RGB(1, 2, 3)\nEnd With\nColumns("A:B").AutoFit\nMsgBox "done", vbInformation, "Report"\nDoEvents\nDebug.Print Range("A1").Value\nEnd Sub'));return x.output.map(v=>v.value).join()==='done,3'&&x.skipped.map(v=>v.line).join()==='5,7,9'})
-await test('Activate, Select and computed formats refuse',async()=>await refused('Sheets("x").Activate')&&await refused('Range("A1").Select')&&await refused('Dim c As Long\nRange("A1").Font.Color = c'))
-await test('Scripting.Dictionary in memory',async()=>await printed('Sub Main()\nDim d As Object\nDim k As Variant\nDim out As String\nSet d = CreateObject("Scripting.Dictionary")\nd.Add "a", 1\nd("b") = 2\nd("a") = d("a") + 10\nFor Each k In d.Keys\nout = out & k & d.Item(k)\nNext\nDebug.Print out & d.Count & d.Exists("A")\nOn Error Resume Next\nd.Add "a", 5\nDebug.Print Err.Number\nEnd Sub')==='a11b22False,457')
-await test('other CreateObject refuses',async()=>await refused('Dim o As Object\nSet o = CreateObject("Scripting.FileSystemObject")'))
-await test('Copy and row delete',async()=>await printed('Sub Main()\nRange("A1:Z50").ClearContents\nRange("A1:A3").Value = 1\nRange("A2").Value = 2\nRange("A3").Value = 3\nRange("A1:A3").Copy Destination:=Range("H1")\nRange("H1:H3").Copy Range("I1")\nRows(1).Delete\nRange("H1").EntireRow.Delete\nDebug.Print Range("H1").Value & Range("I1").Value & IsEmpty(Range("A2"))\nEnd Sub')==='33True')
-await test('input cells override the snapshot copy',async()=>{const base=s.book,next=withInputs(base,'Z9=4\nZ8=hi');return next.sheets.get(next.active).get('Z9').value===4&&next.sheets.get(next.active).get('Z8').type==='String'&&!base.sheets.get(base.active).has('Z9')})
+async function test(name, fn) {
+  try {
+    if (!(await fn())) throw Error('unexpected result')
+    log('PASS ' + name)
+  } catch (e) {
+    log('FAIL ' + name + ': ' + e)
+  }
+}
+const run = (modules, id = 0, pauseAt) =>
+  runtime.request('fixtures', 1, {modules, id, pauseAt, snapshot: s.book}, {engine: 'vba', operation: 'simulate'})
+const fixture = async body =>
+  (
+    await extract([
+      new File(['Attribute VB_Name = "Demo"\r\nOption Explicit\nSub Main()\n' + body + '\nEnd Sub'], 'demo.bas')
+    ])
+  ).modules
+await test('MS-OVBA literal and copy', () =>
+  new TextDecoder().decode(inflate(Uint8Array.of(1, 5, 176, 8, 65, 66, 67, 0, 32))) === 'ABCABC')
+await test('source mapping and ZIP', async () => {
+  const [m] = await fixture('Dim x As Long')
+  return (
+    m.map[0] === null &&
+    m.map[1] === 1 &&
+    m.eols.length === 2 &&
+    (await traverse(zipFiles(new Map([[m.path, m.bytes]])))).get(m.path).every((x, i) => x === m.bytes[i])
+  )
+})
+await test('findings and call edges', () => {
+  const a = analyze(s.modules)
+  return a.findings.length === 3 && a.calls.some(c => c.label.includes('RefreshReport → BuildReport') && c.target === 0)
+})
+await test('definitions, scoped rename and comment preservation', async () => {
+  const modules = await fixture("Dim x As Long\nX = 1 ' x"),
+    a = analyze(modules)
+  return rename(a, modules[0], a.defs[1], 'vTotal')[3] === "vTotal = 1 ' x"
+})
+await test('explicit sample run and immutable input', async () => {
+  const r = await run(s.modules)
+  return r.diff.length === 2 && r.output[0].value === 6100 && !s.book.sheets.get('Sales').has('F2')
+})
+await test('step replay', async () => {
+  const r = await run(s.modules, 0, 2)
+  return r.steps === 2 && r.status === 'Paused' && r.span.line === 7
+})
+await test('unsupported node refuses before writes', async () => {
+  try {
+    await run(await fixture('Range("A1").Value = 5\nUnknownThing 2'))
+  } catch (e) {
+    return String(e).includes('UnknownThing at Demo:4:1')
+  }
+})
+await test('array, collection and error state', async () => {
+  const r = await run(
+    await fixture(
+      'Dim a(1 To 2) As Long\nDim c As New Collection\na(1) = 3\nc.Add a(1)\nDebug.Print c.Count\nOn Error Resume Next\nDebug.Print a(3)\nDebug.Print Err.Number'
+    )
+  )
+  return r.output[0].value === 1 && r.output[1].value === 9
+})
+await test('sparse snapshot and formula cache', () => {
+  const p = new Map(
+      [
+        ['xl/workbook.xml', '<workbook xmlns:r="x"><sheet name="Q" r:id="x"/></workbook>'],
+        [
+          'xl/_rels/workbook.xml.rels',
+          '<Relationships><Relationship Id="x" Target="worksheets/sheet1.xml"/></Relationships>'
+        ],
+        ['xl/worksheets/sheet1.xml', '<sheet><c r="A9"><f>1+1</f><v>2</v></c><c r="A10"><f>1</f></c></sheet>']
+      ].map(([k, s]) => [k, new TextEncoder().encode(s)])
+    ),
+    b = snapshot(p),
+    c = b.sheets.get(b.active)
+  return c.get('A9').value === 2 && !c.has('A8') && c.get('A10').type === 'Uncached'
+})
+await test('class fields and typed defaults', async () => {
+  const modules = await fixture('Dim item As New Record\nitem.total = item.Total + 5\nDebug.Print item.Total')
+  modules.push((await extract([new File(['Public Total As Long'], 'Record.cls')])).modules[0])
+  return (await run(modules)).output[0].value === 5
+})
+await test('step budget', async () => {
+  try {
+    await run(await fixture('Dim i As Long\nFor i = 1 To 300000\nNext i'))
+  } catch (e) {
+    return String(e).includes('Step budget')
+  }
+})
+await test('cancellation', async () => {
+  const pending = run(s.modules)
+  runtime.cancel()
+  try {
+    await pending
+  } catch (e) {
+    return e.message === 'Cancelled'
+  }
+})
+import CFB from './vendor/cfb.mjs'
+function container(book) {
+  const bytes = s => [...new TextEncoder().encode(s)],
+    rec = (id, b = []) => [id, 0, b.length, 0, 0, 0, ...b]
+  function literal(b) {
+    const stream = []
+    for (let i = 0; i < b.length; i += 8) stream.push(0, ...b.slice(i, i + 8))
+    return Uint8Array.of(1, stream.length - 1, 176, ...stream)
+  }
+  const c = CFB.utils.cfb_new(),
+    add = (p, b) => CFB.utils.cfb_add(c, p, b),
+    name = bytes('Report')
+  add('PROJECT', Uint8Array.from(bytes('ID="fixture"\r\nModule=Report\r\n')))
+  add(
+    'VBA/dir',
+    literal([
+      ...rec(3, [228, 4]),
+      ...rec(22, bytes('Example')),
+      ...rec(15, [1, 0]),
+      ...rec(19, [0, 0]),
+      ...rec(25, name),
+      ...rec(26, name),
+      ...rec(49, [0, 0, 0, 0]),
+      ...rec(33),
+      ...rec(43)
+    ])
+  )
+  add('VBA/Report', literal(bytes('Option Explicit\r\n')))
+  const parts = new Map([
+    ['_rels/.rels', `<Relationships><Relationship Type="fixture/officeDocument" Target="xl/${book}"/></Relationships>`],
+    ['xl/' + book, '<workbook/>'],
+    [
+      'xl/_rels/' + book + '.rels',
+      '<Relationships><Relationship Type="http://schemas.microsoft.com/office/2006/relationships/vbaProject" Target="vbaProject.bin"/></Relationships>'
+    ],
+    [
+      '[Content_Types].xml',
+      '<Types><Default Extension="bin" ContentType="application/vnd.ms-office.vbaProject"/></Types>'
+    ],
+    ['xl/vbaProject.bin', new Uint8Array(CFB.write(c, {type: 'array'}))]
+  ])
+  return new File([zipFiles(parts)], 'synthetic.bin')
+}
+for (const book of ['workbook.xml', 'workbook.bin'])
+  await test('synthetic package ' + book, async () => {
+    const p = await extract([container(book)])
+    return p.modules[0].visible[0] === 'Option Explicit' && p.refs[0] === 'Example'
+  })
+const check = modules => runtime.request('fixtures', 1, {modules, id: 0}, {engine: 'vba', operation: 'preflight'})
+await test('sample preflight without simulation', async () => {
+  const r = await check(s.modules)
+  return !r.refusal && r.members.filter(x => x.label === 'Value').length === 3 && !r.history
+})
+await test('preflight reports unsupported member', async () => {
+  const r = await check(await fixture('Range("A1").Clear'))
+  return r.refusal.includes('Clear') && r.members.some(x => x.label === 'Clear')
+})
+await test('repeated writes collapse to no change', async () => {
+  const r = await run(await fixture('Range("A1").Value = 1\nRange("A1").Value = Empty'))
+  return !r.diff.length && r.history.length === 2 && r.history[1].before.value === 1
+})
+const branch = async n =>
+  (
+    await run(
+      await fixture(
+        'Dim n As Long\nn = ' +
+          n +
+          '\nIf n > 10 Then\nDebug.Print "high"\nElseIf n = 5 Then\nDebug.Print "five"\nElse\nDebug.Print "low"\nEnd If\nDebug.Print n'
+      )
+    )
+  ).output
+    .map(x => x.value)
+    .join()
+await test('block If branches', async () =>
+  (await branch(11)) === 'high,11' && (await branch(5)) === 'five,5' && (await branch(1)) === 'low,1')
+await test('If inside For', async () =>
+  (
+    await run(
+      await fixture(
+        'Dim i As Long\nDim s As Long\nFor i = 1 To 4\nIf i <> 2 Then\ns = s + i\nEnd If\nNext i\nDebug.Print s'
+      )
+    )
+  ).output[0].value === 8)
+await test('unbalanced If refuses', async () => !!(await check(await fixture('If True Then\nDebug.Print 1'))).refusal)
+const source = async code =>
+  (await extract([new File(['Attribute VB_Name = "Demo"\nOption Explicit\n' + code], 'demo.bas')])).modules
+const printed = async code => (await run(await source(code))).output.map(x => x.value).join()
+await test('ByRef, ByVal and forced copy', async () =>
+  (await printed(
+    'Sub Main()\nDim n As Long\nBump n\nCall Keep(n)\nBump (n)\nDebug.Print n\nEnd Sub\nSub Bump(x As Long)\nx = x + 1\nEnd Sub\nSub Keep(ByVal x As Long)\nx = 99\nEnd Sub'
+  )) === '1')
+await test('recursive function and Exit', async () =>
+  (await printed(
+    'Sub Main()\nDebug.Print Fact(5)\nEnd Sub\nFunction Fact(ByVal n As Long) As Long\nIf n <= 1 Then\nFact = 1\nExit Function\nEnd If\nFact = n * Fact(n - 1)\nEnd Function'
+  )) === '120')
+await test('callee error reaches caller handler', async () =>
+  (await printed(
+    'Sub Main()\nOn Error Resume Next\nBoom\nDebug.Print Err.Number\nEnd Sub\nSub Boom()\nDebug.Print 1 / 0\nEnd Sub'
+  )) === '11')
+await test('unsupported callee refuses before writes', async () =>
+  (
+    await check(await source('Sub Main()\nRange("A1").Value = 1\nBad\nEnd Sub\nSub Bad()\nUnknownThing\nEnd Sub'))
+  ).refusal.includes('UnknownThing'))
+await test('runaway recursion stops', async () => {
+  try {
+    await printed('Sub Main()\nMain\nEnd Sub')
+  } catch (e) {
+    return String(e).includes('Stack limit')
+  }
+})
+await test('logical operators and precedence', async () =>
+  (await printed('Sub Main()\nDebug.Print Not 1 = 2 And 3 > 2\nDebug.Print True Or False And False\nEnd Sub')) ===
+  'true,true')
+const refused = async body => !!(await check(await source('Sub Main()\n' + body + '\nEnd Sub'))).refusal
+await test('continuations and colon statements', async () =>
+  (await printed('Sub Main()\nDim n As Long: n = 1 + _\n  2 + _\n  3: Debug.Print n\nEnd Sub')) === '6')
+await test('labels, single-line If and continued comments refuse', async () =>
+  (await refused('GoTo Nowhere')) &&
+  (await refused('If True Then: Debug.Print 1\nEnd If')) &&
+  (await refused("' note _\nDebug.Print 1")))
+await test('block fill, copy and clear', async () => {
+  const x = await run(
+    await source(
+      'Sub Main()\nRange("A1:B2").Value = 7\nRange("C1:D2").Value = Range("A1:B2").Value\nRange("A1:B2").ClearContents\nDebug.Print Range("D2").Value\nEnd Sub'
+    )
+  )
+  return x.output[0].value === 7 && x.diff.length === 4
+})
+await test('unsafe block uses refuse', async () =>
+  (await refused('Debug.Print Range("A1:B2").Value')) &&
+  (await refused('Range("A1:B2").Value = Range("C1:C2").Value')) &&
+  (await refused('Range("A1").Value = Range("C1:C2").Value')))
+await test('saved test round trip and mismatch', async () => {
+  const book = s.book,
+    first = {result: await run(s.modules)},
+    file = JSON.stringify(await makeTest(s.modules, 'M', 'P', book, first)),
+    t = readTest(file)
+  return (
+    !mismatches(t.expected, observe(first)).length && mismatches({...t.expected, err: 5}, observe(first)).length === 1
+  )
+})
+await test('invalid test file refused', async () => {
+  try {
+    readTest('{"format":"x"}')
+  } catch {
+    return true
+  }
+})
+await test('Do, While and Exit loops', async () =>
+  (await printed(
+    'Sub Main()\nDim n As Long\nDo While n < 3\nn = n + 1\nLoop\nDo\nn = n + 1\nLoop Until n >= 5\nWhile n < 7\nn = n + 1\nWend\nDo\nn = n + 1\nIf n = 10 Then\nExit Do\nEnd If\nLoop\nFor n = n To 20\nExit For\nNext\nDebug.Print n\nEnd Sub'
+  )) === '10')
+await test('endless loop stops and mismatched loop refuses', async () => {
+  let stopped = false
+  try {
+    await printed('Sub Main()\nDo\nLoop\nEnd Sub')
+  } catch (e) {
+    stopped = String(e).includes('Step budget')
+  }
+  return stopped && (await refused('Do\nWend')) && (await refused('Exit For'))
+})
+await test('For Step and single-line If', async () =>
+  (await printed(
+    'Sub Main()\nDim i As Long\nDim s As Long\nFor i = 5 To 1 Step -2\nIf i = 3 Then s = s + 10 Else s = s + i\nNext\nDebug.Print s\nEnd Sub'
+  )) === '16')
+await test('Select Case', async () =>
+  (await printed(
+    'Sub Main()\nDim i As Long\nFor i = 1 To 5\nSelect Case i\nCase 1, 2\nDebug.Print "a"\nCase 3 To 4\nDebug.Print "b"\nCase Is > 4\nDebug.Print "c"\nCase Else\nDebug.Print "d"\nEnd Select\nNext\nEnd Sub'
+  )) === 'a,a,b,b,c')
+await test('string functions', async () =>
+  (await printed(
+    'Sub Main()\nDebug.Print UCase(Left("abc", 2)) & Mid("hello", 2, 3) & Right("xyz", 1) & Len(Trim("  q "))\nEnd Sub'
+  )) === 'ABellz1')
+await test('single-line If with colon refuses', async () => await refused('If True Then Debug.Print 1: Debug.Print 2'))
+await test('Mod, integer division, power and precedence', async () =>
+  (await printed(
+    'Sub Main()\nDebug.Print 17 \\ 5 & "," & 17 Mod 5 & "," & -2 ^ 2 & "," & 2 + 7 Mod 4 * 2\nEnd Sub'
+  )) === '3,2,-4,9')
+await test('Const, MsgBox and numeric functions', async () =>
+  (await printed('Sub Main()\nConst K As Long = 4\nMsgBox Abs(-K) + Int(2.5) + Fix(2.5)\nEnd Sub')) === '8')
+await test('Const is read only', async () => await refused('Const K = 1\nK = 2'))
+await test('For Each over a range and last row', async () =>
+  (await printed(
+    'Sub Main()\nDim c As Range\nDim s As Long\nRange("A1:A3").Value = 2\nFor Each c In Range("A1:A3")\nc.Value = c.Value * 3\ns = s + c.Value\nNext c\nDebug.Print s & "," & Cells(Rows.Count, 1).End(xlUp).Row\nEnd Sub'
+  )) === '18,3')
+await test('CLng rounds to even and CStr', async () =>
+  (await printed('Sub Main()\nDebug.Print CStr(CLng(2.5)) & CStr(CLng(3.5))\nEnd Sub')) === '24')
+await test('With blocks and Offset', async () =>
+  (await printed(
+    'Sub Main()\nWith Range("A1")\n.Value = 4\n.Offset(1, 0).Value = .Value + 1\nEnd With\nDebug.Print Cells(1, 1).Offset(1, 0).Value\nEnd Sub'
+  )) === '5')
+await test('InStr and Replace', async () =>
+  (await printed(
+    'Sub Main()\nDebug.Print InStr("banana", "na") & InStr(4, "banana", "na") & Replace("a-b-c", "-", "+")\nEnd Sub'
+  )) === '35a+b+c')
+await test('With on a variable target refuses', async () => await refused('Dim i As Long\nWith Cells(i, 1)\nEnd With'))
+await test('module Const, constants and implicit Value', async () =>
+  (
+    await run(
+      await source(
+        'Private Const K As Long = 3\nSub Main()\nApplication.ScreenUpdating = False\nRange("A1") = K\nCells(2, 1) = Range("A1") + 1\nDebug.Print Cells(2, 1) & vbTab & "x"\nApplication.ScreenUpdating = True\nEnd Sub'
+      )
+    )
+  ).output[0].value === '4\tx')
+await test('WorksheetFunction and helpers', async () =>
+  (await printed(
+    'Sub Main()\nRange("A1:A3") = 2\nDebug.Print WorksheetFunction.Sum(Range("A1:A3")) & Application.WorksheetFunction.CountA(Range("A1:A4")) & IIf(IsEmpty(Range("B1")), "e", "f") & Round(2.5) & Sqr(9)\nEnd Sub'
+  )) === '63e23')
+await test('dynamic Range addresses', async () =>
+  (await printed(
+    'Sub Main()\nDim i As Long\nDim c As Range\nDim s As Long\nFor i = 1 To 3\nRange("A" & i).Value = i\nNext\ni = 3\nFor Each c In Range("A1:A" & i)\ns = s + c.Value\nNext\nRange("B1:B" & i) = 2\nDebug.Print s & WorksheetFunction.Sum(Range("B1:B" & i))\nRange("A1:B" & i).ClearContents\nDebug.Print IsEmpty(Range("B" & i))\nEnd Sub'
+  )) === '66,true')
+await test('Optional parameters', async () =>
+  (await printed(
+    'Sub Main()\nDebug.Print F(1) & F(1, 5)\nEnd Sub\nFunction F(ByVal a As Long, Optional ByVal b As Long = 2) As Long\nF = a + b\nEnd Function'
+  )) === '36')
+await test('ReDim Preserve and bounds', async () =>
+  (await printed(
+    'Sub Main()\nDim a() As Long\nReDim a(1)\na(1) = 7\nReDim Preserve a(3)\nDebug.Print a(1) & UBound(a) & LBound(a)\nEnd Sub'
+  )) === '730')
+await test('Range from corners', async () =>
+  (await printed(
+    'Sub Main()\nRange(Cells(1, 1), Cells(3, 1)).Value = 2\nDebug.Print WorksheetFunction.Sum(Range(Cells(1, 1), Cells(3, 1)))\nEnd Sub'
+  )) === '6')
+await test('error handler labels and Resume', async () =>
+  (await printed(
+    'Sub Main()\nOn Error GoTo Fail\nDebug.Print 1 / 0\nDebug.Print "after"\nExit Sub\nFail:\nDebug.Print Err.Number\nResume Next\nEnd Sub'
+  )) === '11,after')
+await test('worksheet and range variables', async () =>
+  (await printed(
+    'Sub Main()\nDim ws As Worksheet\nDim r As Range\nSet ws = ActiveSheet\nws.Range("A1").Value = 4\nWith ws\n.Cells(2, 1).Value = 5\nEnd With\nSet r = ws.Range("A2")\nDebug.Print r.Value + ws.Cells(1, 1).Value & ws.Cells(Rows.Count, 1).End(xlUp).Row\nEnd Sub'
+  )) === '92')
+await test('Split, Join, For Each arrays and sheets', async () =>
+  (await printed(
+    'Sub Main()\nDim a() As String\nDim v As Variant\nDim out As String\nDim ws As Worksheet\na = Split("x,y,z", ",")\nFor Each v In a\nout = out & v\nNext\nFor Each ws In Worksheets\nout = out & Worksheets.Count\nNext ws\nDebug.Print out & Join(a, "-") & Chr(65) & Asc("a") & StrReverse("ab")\nEnd Sub'
+  )) === 'xyz1x-y-zA97ba')
+await test('range Row, Column and Address', async () =>
+  (await printed(
+    'Sub Main()\nDim c As Range\nSet c = Range("B3")\nDebug.Print c.Row & c.Column & c.Address\nEnd Sub'
+  )) === '32$B$3')
+await test('multiple Dim and module variables', async () =>
+  (
+    await run(
+      await source(
+        'Private total As Long\nSub Main()\nDim i As Long, a(1 To 2) As Long, b\nFor i = 1 To 3\nAdd i\nNext\nb = total\nDebug.Print b\nEnd Sub\nSub Add(ByVal n As Long)\ntotal = total + n\nEnd Sub'
+      ),
+      1
+    )
+  ).output[0].value === 6)
+await test('loops over a few thousand rows finish', async () =>
+  (await printed(
+    'Sub Main()\nDim i As Long, s As Long\nFor i = 1 To 5000\nRange("A" & i).Value = i\ns = s + Range("A" & i).Value\nNext\nDebug.Print s\nDebug.Print WorksheetFunction.Average(Range("A1:A3"))\nEnd Sub'
+  )) === '12502500,2')
+await test('string order, Like, StrComp and Format', async () =>
+  (await printed(
+    'Sub Main()\nDebug.Print ("a" < "b") & ("AB12" Like "A?##") & ("x.y" Like "[!a-w].*") & StrComp("b", "a") & Format(1234.5, "#,##0.00")\nEnd Sub'
+  )) === 'TrueTrueTrue11,234.50')
+await test('Resize and range counts', async () =>
+  (await printed(
+    'Sub Main()\nDim n As Long\nn = 3\nRange("B2").Resize(n, 2).Value = 1\nDebug.Print WorksheetFunction.Sum(Range("B2").Resize(n, 2)) & Range("A1:C4").Rows.Count & Range("A1:C4").Columns.Count & Range("A1:C4").Count\nEnd Sub'
+  )) === '64312')
+await test('Empty, Boolean and string operands follow VBA', async () =>
+  (await printed(
+    'Sub Main()\nDim b As Boolean\nDebug.Print (Range("Z9").Value + 1) & ("a" + "b") & (True + 2) & b & (0.1 + 0.2) & "|"\nEnd Sub'
+  )) === '1ab1False0.3|')
+await test('numeric string arithmetic refuses instead of erroring', async () => {
+  try {
+    await printed('Sub Main()\nOn Error Resume Next\nDebug.Print "5" + 1\nEnd Sub')
+  } catch (e) {
+    return String(e).includes('numeric string')
+  }
+})
+await test('assignment converts like VBA', async () =>
+  (await printed(
+    'Sub Main()\nDim n As Long\nDim s As String\nDim b As Boolean\nn = Range("Z9").Value\ns = 2.5\nb = 3\nDebug.Print n & "|" & s & "|" & b\nn = 2.5\ns = n\nn = 3.5\nDebug.Print s & n\nEnd Sub'
+  )) === '0|2.5|True,24')
+await test('integer division and Mod round operands first', async () =>
+  (await printed('Sub Main()\nDebug.Print (7.5 \\ 2) & (7.5 Mod 3)\nEnd Sub')) === '42')
+await test('array parameters are shared by reference', async () =>
+  (await printed(
+    'Sub Main()\nDim a() As Long\nReDim a(1)\nFill a\nDebug.Print a(0) & a(3)\nEnd Sub\nSub Fill(x() As Long)\nReDim Preserve x(3)\nx(0) = 4\nx(3) = 5\nEnd Sub'
+  )) === '45')
+await test('module-qualified calls respect Private', async () => {
+  const two = async body =>
+    (
+      await extract([
+        new File(['Attribute VB_Name = "Demo"\nSub Main()\n' + body + '\nEnd Sub'], 'a.bas'),
+        new File(
+          [
+            'Attribute VB_Name = "Tools"\nFunction Twice(ByVal n As Long) As Long\nTwice = n * 2\nEnd Function\nSub Say()\nDebug.Print 1\nEnd Sub\nPrivate Sub Hidden()\nEnd Sub'
+          ],
+          'b.bas'
+        )
+      ])
+    ).modules
+  const ok = (await run(await two('Debug.Print Tools.Twice(4)\nTools.Say\nCall Tools.Say'))).output
+    .map(x => x.value)
+    .join()
+  return ok === '8,1,1' && !!(await check(await two('Tools.Hidden'))).refusal
+})
+await test('Worksheet and Range parameters', async () =>
+  (await printed(
+    'Sub Main()\nDim ws As Worksheet\nFor Each ws In Worksheets\nFill ws, ws.Range("A1")\nNext\nFill ActiveSheet, Range("B1")\nDebug.Print Range("A1").Value & Range("B1").Value\nEnd Sub\nSub Fill(ByVal target As Worksheet, spot As Range)\nspot.Value = 7\ntarget.Range("C1").Value = spot.Value\nEnd Sub'
+  )) === '77')
+await test('Debug.Print lists and Val', async () =>
+  (await printed('Sub Main()\nDebug.Print "n"; 5, "x"\nDebug.Print Val(" 12.5abc") + Val("x")\nEnd Sub')) ===
+  'n 5           x,12.5')
+await test('exact Match, VLookup, CountIf and SumIf', async () =>
+  (await printed(
+    'Sub Main()\nRange("A1").Value = "Ann"\nRange("A2").Value = "Bob"\nRange("B1:B2").Value = 5\nDebug.Print WorksheetFunction.Match("bob", Range("A1:A2"), 0) & WorksheetFunction.VLookup("Ann", Range("A1:B2"), 2, False) & WorksheetFunction.CountIf(Range("A1:A2"), "ann") & WorksheetFunction.SumIf(Range("A1:A2"), "Bob", Range("B1:B2"))\nOn Error Resume Next\nDebug.Print WorksheetFunction.Match("Zed", Range("A1:A2"), 0)\nDebug.Print Err.Number\nEnd Sub'
+  )) === '2515,1004')
+await test('End in every direction, column letters and properties', async () => {
+  const got = await printed(
+    'Sub Main()\nDim ws As Worksheet\nSet ws = ActiveSheet\nws.Range("A1:A3").Value = 1\nws.Cells(ws.Rows.Count, "A").End(xlUp).Offset(1, 0).Value = 9\nDebug.Print ws.Range("A1").End(xlDown).Row & ws.Cells(1, Columns.Count).End(xlToLeft).Column & ws.Cells(2, "A").Address & Range("A9").End(xlUp).Value & Application.Sum(ws.Range("A1:A4"))\nEnd Sub'
+  )
+  if (got !== '43$A$2912') throw Error('got ' + got)
+  return true
+})
+await test('Static and Enum', async () =>
+  (
+    await run(
+      await source(
+        'Enum Color\nRed\nGreen = 5\nBlue\nEnd Enum\nSub Main()\nTick\nTick\nDebug.Print Red + Green + Blue\nEnd Sub\nSub Tick()\nStatic n As Long\nn = n + 1\nDebug.Print n\nEnd Sub'
+      )
+    )
+  ).output
+    .map(x => x.value)
+    .join() === '1,2,11')
+await test('formatting is skipped and reported', async () => {
+  const x = await run(
+    await source(
+      'Sub Main()\nApplication.Calculation = xlCalculationManual\nRange("A1").Value = 3\nRange("A1").Font.Bold = True\nWith Range("A1").Interior\n.Color = RGB(1, 2, 3)\nEnd With\nColumns("A:B").AutoFit\nMsgBox "done", vbInformation, "Report"\nDoEvents\nDebug.Print Range("A1").Value\nEnd Sub'
+    )
+  )
+  return x.output.map(v => v.value).join() === 'done,3' && x.skipped.map(v => v.line).join() === '5,7,9'
+})
+await test('Activate, Select and computed formats refuse', async () =>
+  (await refused('Sheets("x").Activate')) &&
+  (await refused('Range("A1").Select')) &&
+  (await refused('Dim c As Long\nRange("A1").Font.Color = c')))
+await test('Scripting.Dictionary in memory', async () =>
+  (await printed(
+    'Sub Main()\nDim d As Object\nDim k As Variant\nDim out As String\nSet d = CreateObject("Scripting.Dictionary")\nd.Add "a", 1\nd("b") = 2\nd("a") = d("a") + 10\nFor Each k In d.Keys\nout = out & k & d.Item(k)\nNext\nDebug.Print out & d.Count & d.Exists("A")\nOn Error Resume Next\nd.Add "a", 5\nDebug.Print Err.Number\nEnd Sub'
+  )) === 'a11b22False,457')
+await test('other CreateObject refuses', async () =>
+  await refused('Dim o As Object\nSet o = CreateObject("Scripting.FileSystemObject")'))
+await test('Copy and row delete', async () =>
+  (await printed(
+    'Sub Main()\nRange("A1:Z50").ClearContents\nRange("A1:A3").Value = 1\nRange("A2").Value = 2\nRange("A3").Value = 3\nRange("A1:A3").Copy Destination:=Range("H1")\nRange("H1:H3").Copy Range("I1")\nRows(1).Delete\nRange("H1").EntireRow.Delete\nDebug.Print Range("H1").Value & Range("I1").Value & IsEmpty(Range("A2"))\nEnd Sub'
+  )) === '33True')
+await test('input cells override the snapshot copy', async () => {
+  const base = s.book,
+    next = withInputs(base, 'Z9=4\nZ8=hi')
+  return (
+    next.sheets.get(next.active).get('Z9').value === 4 &&
+    next.sheets.get(next.active).get('Z8').type === 'String' &&
+    !base.sheets.get(base.active).has('Z9')
+  )
+})
 log('Finished')
-results.dataset.finished='true'
+results.dataset.finished = 'true'

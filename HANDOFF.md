@@ -25,11 +25,11 @@ Never inspect locked or unverified projects. Ask for authorized unlocked standal
 
 ## Branch feat/sandbox-if-and-ci
 
-Work on this branch, not main. VBA only, no M or DAX. No code comments. No native browser controls: style everything with the app CSS. Keep the kit and vendor files unchanged. Commit in large batches, run `node scripts/test.mjs` before each push and keep CI green. README lists what the sandbox supports and where it differs from Excel. The rows below predate this branch.
+Work on this branch, not main. VBA only, no M or DAX. No code comments. No native browser controls: style everything with the app CSS. Keep the kit and vendor files unchanged. Commit in large batches, run `npx eslint .`, `npx prettier --check` (paths in the CI file) and `node scripts/test.mjs` before each push and keep CI green. README lists what the sandbox supports and where it differs from Excel. The rows below predate this branch.
 
 Next, in order, without stopping between items:
 
-1. Split `engines/vba/sandbox.js` into parser, runtime and library modules. It has grown dense and hard to review.
+1. Break up `simulate` in `runtime.js` and `compile` in `compiler.js`, which are still very large functions.
 2. Raise Integer and Long overflow inside expressions.
 3. Add user-defined Type, Range.Find with explicit LookAt, Range.Sort, row insert and fixed-input date functions. Refuse anything whose Excel behavior cannot be matched.
 4. Add watches and breakpoints.

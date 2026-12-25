@@ -22,3 +22,4 @@ summary{list-style:none;display:flex;align-items:center;gap:8px}summary::-webkit
 ::selection{background:var(--accent);color:#fff}
 button,input,select,textarea{-webkit-tap-highlight-color:transparent;accent-color:var(--accent)}
 .line2{flex-wrap:wrap}.line2 .choice{flex:1 1 100%}
+.cells{flex:1 1 100%;width:100%;resize:vertical;padding:10px 12px;font:12px/1.6 Mono,monospace;color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:2px}

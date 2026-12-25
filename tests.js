@@ -1,4 +1,4 @@
-import {makeTest,readTest,observe,mismatches} from './engines/vba/bench.js'
+import {makeTest,readTest,observe,mismatches,withInputs} from './engines/vba/bench.js'
 import {sample} from './apps/v/sample.js'
 import {snapshot} from './apps/v/snapshot.js'
 import {Runtime} from './packages/kit-runtime/index.js'
@@ -102,5 +102,7 @@ await test('formatting is skipped and reported',async()=>{const x=await run(awai
 await test('Activate, Select and computed formats refuse',async()=>await refused('Sheets("x").Activate')&&await refused('Range("A1").Select')&&await refused('Dim c As Long\nRange("A1").Font.Color = c'))
 await test('Scripting.Dictionary in memory',async()=>await printed('Sub Main()\nDim d As Object\nDim k As Variant\nDim out As String\nSet d = CreateObject("Scripting.Dictionary")\nd.Add "a", 1\nd("b") = 2\nd("a") = d("a") + 10\nFor Each k In d.Keys\nout = out & k & d.Item(k)\nNext\nDebug.Print out & d.Count & d.Exists("A")\nOn Error Resume Next\nd.Add "a", 5\nDebug.Print Err.Number\nEnd Sub')==='a11b22False,457')
 await test('other CreateObject refuses',async()=>await refused('Dim o As Object\nSet o = CreateObject("Scripting.FileSystemObject")'))
+await test('Copy and row delete',async()=>await printed('Sub Main()\nRange("A1:Z50").ClearContents\nRange("A1:A3").Value = 1\nRange("A2").Value = 2\nRange("A3").Value = 3\nRange("A1:A3").Copy Destination:=Range("H1")\nRange("H1:H3").Copy Range("I1")\nRows(1).Delete\nRange("H1").EntireRow.Delete\nDebug.Print Range("H1").Value & Range("I1").Value & IsEmpty(Range("A2"))\nEnd Sub')==='33True')
+await test('input cells override the snapshot copy',async()=>{const base=s.book,next=withInputs(base,'Z9=4\nZ8=hi');return next.sheets.get(next.active).get('Z9').value===4&&next.sheets.get(next.active).get('Z8').type==='String'&&!base.sheets.get(base.active).has('Z9')})
 log('Finished')
 results.dataset.finished='true'

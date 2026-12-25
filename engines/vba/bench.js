@@ -19,3 +19,13 @@ export function readTest(text){
 export function mismatches(expected,actual){
  return ['error','err','output','cells'].filter(k=>JSON.stringify(expected[k])!==JSON.stringify(actual[k])).map(k=>`${k}: expected ${JSON.stringify(expected[k]??null)} · got ${JSON.stringify(actual[k]??null)}`)
 }
+export function withInputs(book,text){
+ const sheets=new Map([...book.sheets].map(([name,cells])=>[name,new Map(cells)]))
+ for(const line of text.split('\n').map(x=>x.trim()).filter(Boolean)){
+  const m=/^(?:([^!=]+)!)?([A-Z]{1,3}[1-9]\d{0,6})\s*=(.*)$/i.exec(line);if(!m)throw Error('Input cell must look like A1=5 or Sheet1!B2=text: '+line)
+  const name=m[1]?.trim()??book.active,cells=sheets.get(name);if(!cells)throw Error('Unknown sheet '+name)
+  const raw=m[3].trim(),value=/^-?\d+(\.\d+)?$/.test(raw)?{type:'Double',value:Number(raw)}:/^(true|false)$/i.test(raw)?{type:'Boolean',value:raw.toLowerCase()==='true'}:{type:'String',value:raw}
+  cells.set(m[2].toUpperCase(),value)
+ }
+ return {active:book.active,sheets}
+}

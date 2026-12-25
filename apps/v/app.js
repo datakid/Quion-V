@@ -4,7 +4,7 @@ import {zipFiles} from '../../packages/kit-io/index.js'
 import {sample} from './sample.js'
 import {blank} from '../../engines/vba/workbook.js'
 import {snapshot} from './snapshot.js'
-import {hash,observe,makeTest,readTest,mismatches} from '../../engines/vba/bench.js'
+import {hash,observe,makeTest,readTest,mismatches,withInputs} from '../../engines/vba/bench.js'
 import {rename,lex} from '../../engines/vba/analyze.js'
 const $=id=>document.getElementById(id),esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
 const icon=n=>`<i data-lucide="${n}"></i>`,icons=()=>window.lucide?.createIcons(),btn=(id,ic,label='',title=label)=>`<button id="${id}" title="${title}" aria-label="${title}">${icon(ic)}${label}</button>`
@@ -83,7 +83,7 @@ function sandbox(){
  tools.innerHTML=`<div class="title">${icon('box')}Virtual workbook</div>`
  const book=project.book;view.innerHTML=`<div class="panel"><p>${project.path?'Workbook procedures are inspection-only.':project.sample?'Synthetic fixture.':'Standalone source · blank virtual workbook.'} Explicit simulation only. No host access or recalculation. Every run starts with a fresh copy.</p><div class="line2"><select id="entry" aria-label="Procedure">${a.procs.map(d=>`<option value="${d.id}" ${entry===d.id?'selected':''}>${esc(project.modules[d.mi].name+'.'+d.label)}</option>`).join('')}</select>${btn('check','list-checks','Preflight')}<button class="primary" id="simulate">${icon('play')}Simulate</button>${btn('step','step-forward','Step')}${btn('stop','square','Stop')}</div><div id="result" aria-live="polite"></div><h2>Snapshot${project.snapshotWarning?' unavailable':' · '+esc(book.active)+' (active)'}</h2><p>${esc(project.snapshotWarning||'Sparse addresses · absent coordinates are blank. First 100 stored cells per sheet.')}</p><pre>${project.snapshotWarning?'':esc([...book.sheets].map(([s,c])=>s+'\n'+[...c].slice(0,100).map(([k,v])=>k+' '+JSON.stringify(v)).join('\n')).join('\n'))}</pre></div>`
  enhance(view)
- view.querySelector('.line2').insertAdjacentHTML('beforeend',btn('savetest','save','Save test')+btn('loadtest','flask-conical','Run test')+'<input type="file" id="testfile" accept=".json" hidden>')
+ view.querySelector('.line2').insertAdjacentHTML('beforeend',btn('savetest','save','Save test')+btn('loadtest','flask-conical','Run test')+'<input type="file" id="testfile" accept=".json" hidden><textarea id="inputs" class="cells" rows="3" spellcheck="false" aria-label="Input cells" placeholder="Input cells, one per line: A1=5 or Sheet1!B2=text"></textarea>')
  let ticket=0,last=null
  const where=message=>{const m=/ at ([^:]+):(\d+):\d+/.exec(message||''),mi=m?project.modules.findIndex(x=>x.name===m[1]):-1;return mi<0?'':link({mi,line:+m[2]-1},'Open '+m[1])}
 const cell=v=>`<span class="typed">${esc(v.type)}</span> ${esc(typeof v.value==='boolean'?v.value?'True':'False':v.value??'')}${v.formula!=null?' · ='+esc(v.formula):''}`
@@ -106,12 +106,12 @@ const cell=v=>`<span class="typed">${esc(v.type)}</span> ${esc(typeof v.value===
  busy(false)
  $('stop').onclick=()=>{ticket++;rt.cancel();paused=null;busy(false);$('result').textContent='Cancelled · zero committed changes'}
  async function run(step){const active=++ticket,target=$('result');busy(true);target.textContent='Checking supported nodes…'
-  try{const result=await request('simulate',{modules:project.modules,id:entry,snapshot:book,pauseAt:step?(paused?.steps??-1)+1:null});if(active!==ticket||!target.isConnected)return;paused=result.status==='Paused'?result:null;last=paused?null:{result}
+  try{const result=await request('simulate',{modules:project.modules,id:entry,snapshot:withInputs(book,$('inputs').value),pauseAt:step?(paused?.steps??-1)+1:null});if(active!==ticket||!target.isConnected)return;paused=result.status==='Paused'?result:null;last=paused?null:{result}
    const summary=paused?'Paused before line '+result.span.line:`Complete · ${result.diff.length} net changes · ${result.history.length} writes`
    target.innerHTML=`<h2>${summary}</h2>${paused?link({...result.span,line:result.span.line-1},result.frame+' · Open source')+'<h3>Locals</h3><pre>'+esc(JSON.stringify(result.locals,null,2))+'</pre>':(result.diff.length?table(result.diff):'<p>No net cell changes.</p>')+(result.history.length?`<details><summary>Write journal · ${result.history.length}</summary>${table(result.history)}</details>`:'')}${result.output.length?'<h3>Debug output</h3>'+result.output.slice(0,100).map(x=>`<p>${cell(x)}</p>`).join(''):''}<details><summary>Run data · ${result.steps} steps</summary><pre>${esc(JSON.stringify(result,null,2))}</pre></details>`;icons()
   }catch(e){if(active!==ticket||!target.isConnected)return;paused=null;last={error:String(e.message||e)};target.innerHTML=`<p>${esc(last.error)} · zero committed changes</p>${where(last.error)}`;icons()}finally{if(active===ticket&&target.isConnected){busy(false);const lines=[...new Set(last?.result?.skipped?.map(x=>x.line))];if(lines.length)target.insertAdjacentHTML('afterbegin',`<p>Formatting skipped, cell values unaffected · lines ${lines.join(', ')}</p>`)}}
  }
- $('savetest').onclick=async()=>{const d=a.defs[entry],name=project.modules[d.mi].name,test=await makeTest(project.modules,name,d.label,book,last);save(new Blob([JSON.stringify(test,null,2)],{type:'application/json'}),name+'.'+d.label+'.test.json');notice('Test includes the input cell values')}
+ $('savetest').onclick=async()=>{const d=a.defs[entry],name=project.modules[d.mi].name,test=await makeTest(project.modules,name,d.label,withInputs(book,$('inputs').value),last);save(new Blob([JSON.stringify(test,null,2)],{type:'application/json'}),name+'.'+d.label+'.test.json');notice('Test includes the input cell values')}
  $('loadtest').onclick=()=>$('testfile').click()
  $('testfile').onchange=async()=>{
   const file=$('testfile').files[0],active=++ticket,target=$('result');$('testfile').value='';if(!file)return

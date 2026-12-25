@@ -76,7 +76,7 @@ function compile(modules,id,a=analyze(modules),graph=new Map){
   if(cont)continue
   let part=[],n=0
   for(const x of [...joined,null]){
-   if(x&&x.k!==':'){part.push(x);continue}
+   if(x&&(x.k!==':'||joined[joined.indexOf(x)+1]?.k==='=')){part.push(x);continue}
    if(x&&part.at(-1)?.k==='then')bad(first,x)
    if(x&&!n&&part.length===1&&part[0].type==='id'){statements.push({mi:p.mi,line:part[0].line,t:[{...part[0],k:'label',name:part[0].k}]});n++;part=[];continue}
    if(!part.length)continue
@@ -193,7 +193,14 @@ function compile(modules,id,a=analyze(modules),graph=new Map){
    if(equals>=0)return property&&equals+1<t.length&&t.slice(equals+1).every(literalToken)
    return t.at(-2)?.k==='.'&&['autofit','clearformats'].includes(t.at(-1).k)
   }
+  const method=(()=>{let depth=0;for(const [j,x] of t.entries()){if(x.k==='(')depth++;else if(x.k===')')depth--;else if(!depth&&x.k==='.'&&['copy','delete'].includes(t[j+1]?.k))return t[j+1].k}return null})()
   if(formatting()){i=t.length;emit('skip',{})}
+  else if(method==='copy'){if(!isCell())bad(r,t[0]);const source=cell(true);need('.');need('copy');if(take('destination')){need(':');need('=')}if(!isCell())bad(r,t[0]);emit('copy',{source,target:cell(true)})}
+  else if(method==='delete'){
+   const at=t.findIndex((x,j)=>x.k==='rows'&&t[j+1]?.k==='(')
+   if(at>=0&&at<=2){const sheetVar=at===2&&slots.get(t[0].k)?.kind==='sheet'?t[0].k:undefined;if(at&&!sheetVar)bad(r,t[0]);i=at+1;need('(');const row=expr();need(')');need('.');need('delete');emit('rowdelete',{sheetVar,row})}
+   else{if(!isCell())bad(r,t[0]);const range=cell(true);need('.');need('entirerow');need('.');need('delete');emit('rowdelete',{range})}
+  }
   else if(peek()==='dim'&&t[2]?.k==='as'&&['range','worksheet','object'].includes(t[3]?.k)&&t.length===4){if(slots.has(t[1].k))bad(r,t[1]);slots.set(t[1].k,{id:t[1].def,global:r.global,kind:{range:'range',worksheet:'sheet',object:'dict'}[t[3].k],lo:0,values:[null]});i=4}
   else if(peek()==='for'&&t[1]?.k==='each'){i+=2;const name=next().k,slot=slots.get(name);need('in');let source
    if(slot?.kind==='sheet'&&['worksheets','sheets'].includes(peek())&&i+1===t.length){i++;source={all:true}}
@@ -378,6 +385,16 @@ export function simulate({modules,id,snapshot,pauseAt}){
   function table(name){const map=frame.get(name).values[0];if(!map)fault(91);return map}
   function keyOf(v){if(!['string','number','boolean'].includes(typeof v.value)&&v.type!=='Empty'||v.type==='Date'||v.type==='Error')throw Error('Unsupported Dictionary key');return typeof v.value+':'+v.value}
   function entryAccess(e,v){const map=table(e.name),key=account(read(e.key)),id=keyOf(key);if(v||!map.has(id)){if(map.size>10000)throw Error('Memory budget');map.set(id,{key,value:v??empty})}return map.get(id).value}
+  function deleteRows(c){
+   let name,row,count=1
+   if(c.range){const found=resolve(c.range);name=found.sheet??book.active;row=split(found.ref)[0];count=found.shape?+found.shape.split('x')[0]:1}
+   else{name=c.sheetVar?frame.get(c.sheetVar).values[0]:book.active;row=read(c.row).value}
+   const cells=book.sheets.get(name);if(!cells||!Number.isInteger(row)||row<1)fault(1004)
+   if([...cells.values()].some(v=>v.formula!=null))throw Error('Unsupported row delete on a sheet with formulas')
+   const used=[...cells].filter(([,v])=>v.type!=='Empty').map(([ref])=>split(ref)).filter(([y])=>y>=row);if(!used.length)return
+   const last=Math.max(...used.map(([y])=>y)),columns=[...new Set(used.map(([,x])=>x))]
+   for(let y=row;y<=last;y++)for(const x of columns){const next=cells.get(address(y+count,x))??empty,now=cells.get(address(y,x))??empty;if(next.type!=='Empty'||now.type!=='Empty')book.cell(name,address(y,x),account({...next}),current)}
+  }
   function read(e){
    if(e.op==='entry')return entryAccess(e)
    if(e.op==='exists')return val('Boolean',table(e.name).has(keyOf(read(e.key))))
@@ -426,6 +443,15 @@ export function simulate({modules,id,snapshot,pauseAt}){
     if(c.op==='split'){const text=read(c.text),sep=read(c.sep);if(text.type!=='String'||sep.type!=='String'||!text.value)throw Error('Unsupported Split argument');const s=frame.get(c.name),parts=sep.value?text.value.split(sep.value):[text.value];if(parts.length>4097)throw Error('Memory budget');s.values=parts.map(x=>account(str(x)));s.lo=0}
     if(c.op==='newdict')frame.get(c.name).values[0]=new Map
     if(c.op==='dictop'){const map=table(c.name);if(c.what==='removeall')map.clear();else{const key=account(read(c.key)),id=keyOf(key);if(c.what==='add'){if(map.has(id))fault(457);if(map.size>10000)throw Error('Memory budget');map.set(id,{key,value:account(read(c.value))})}else if(!map.delete(id))fault(32811)}}
+    if(c.op==='copy'){
+     const source=resolve(c.source),target=resolve(c.target),from=source.refs??[source.ref],[h,w]=source.shape?.split('x').map(Number)??[1,1]
+     if(target.refs?.length>1&&target.shape!==source.shape)throw Error('Unsupported Copy shape')
+     const fromSheet=source.sheet??book.active,[top,left]=split(target.ref)
+     if(from.some(ref=>book.sheets.get(fromSheet)?.get(ref)?.formula!=null))throw Error('Unsupported Copy of formulas')
+     const values=from.map(ref=>account({...book.cell(fromSheet,ref,undefined,current)}))
+     values.forEach((v,k)=>book.cell(target.sheet??book.active,address(top+Math.floor(k/w),left+k%w),v,current))
+    }
+    if(c.op==='rowdelete')deleteRows(c)
     if(c.op==='skip')skipped.push(c.span)
     if(c.op==='setsheet')frame.get(c.name).values[0]=sheetNamed(c.sheet)
     if(c.op==='setrange')frame.get(c.name).values[0]=single(c.range)

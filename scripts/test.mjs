@@ -38,6 +38,10 @@ try{
  for(const id of ['#check','#simulate']){await page.click(id);await page.waitForSelector('#result [data-go="0:1"]')}
  await page.click('#result [data-go]')
  await page.waitForSelector('#code .codeLine')
+ await page.click('[data-page="Sandbox"]')
+ await page.fill('#inputs','bad line')
+ await page.click('#simulate')
+ await page.waitForSelector('#result >> text=Input cell must look like')
  if(found.length)throw Error('Default browser styling:\n'+[...new Set(found)].join('\n'))
  if(out.includes('FAIL ')||errors.length)throw Error(errors.join('\n')||'Tests failed')
 }finally{await browser.close();server.close()}

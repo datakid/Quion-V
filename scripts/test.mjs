@@ -25,5 +25,11 @@ try{
  await page.keyboard.press('Escape')
  await page.hover('#info')
  await page.waitForSelector('.tip:popover-open')
+ const found=[]
+ const audit=async where=>found.push(...await page.evaluate(where=>[...document.querySelectorAll('button,input,textarea,select,summary,a')].filter(e=>e.getClientRects().length).filter(e=>{const c=getComputedStyle(e);return /outset|inset/.test(c.borderTopStyle)||!/Plex|Brico|mono/i.test(c.fontFamily)||c.color==='rgb(0, 0, 238)'}).map(e=>where+': '+e.tagName+'#'+e.id+'.'+e.className+' '+e.textContent.trim().slice(0,25)),where))
+ await page.keyboard.press('Escape')
+ for(const name of ['Inspector','Analysis','Sandbox']){await page.click('[data-page="'+name+'"]');await audit(name)}
+ for(const id of ['#open','#help','#info']){await page.click(id);await audit(id);await page.keyboard.press('Escape')}
+ if(found.length)throw Error('Default browser styling:\n'+[...new Set(found)].join('\n'))
  if(out.includes('FAIL ')||errors.length)throw Error(errors.join('\n')||'Tests failed')
 }finally{await browser.close();server.close()}

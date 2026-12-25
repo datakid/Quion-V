@@ -6,7 +6,6 @@ import {zipFiles} from './packages/kit-io/index.js'
 import {traverse} from './packages/kit-io/container.js'
 import {inflate,extract} from './engines/vba/extract.js'
 import {analyze,rename} from './engines/vba/analyze.js'
-import {blank} from './engines/vba/workbook.js'
 const results=document.querySelector('#results'),runtime=new Runtime(new URL('./engines/vba/worker.js',import.meta.url)),s=sample()
 function log(t){console.log(t);results.textContent+=t+'\n'}
 async function test(name,fn){try{if(!await fn())throw Error('unexpected result');log('PASS '+name)}catch(e){log('FAIL '+name+': '+e)}}

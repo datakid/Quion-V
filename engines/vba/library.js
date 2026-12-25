@@ -1,0 +1,36 @@
+import {val, fault, text, bank, truth, num, str} from './values.js'
+export const functions={len:[1,1],ucase:[1,1],lcase:[1,1],trim:[1,1],left:[2,2],right:[2,2],mid:[2,3],cstr:[1,1],clng:[1,1],cint:[1,1],cdbl:[1,1],round:[1,1],sqr:[1,1],iif:[3,3],isempty:[1,1],isnumeric:[1,1],instr:[2,3],replace:[3,3],val:[1,1],strcomp:[2,2],format:[2,2],chr:[1,1],asc:[1,1],space:[1,1],strreverse:[1,1],abs:[1,1],int:[1,1],fix:[1,1]}
+export const constants={vbcrlf:'\r\n',vbnewline:'\r\n',vblf:'\n',vbtab:'\t',vbnullstring:''}
+export const numbers=v=>v.filter(x=>typeof x.value==='number').map(x=>x.value)
+export const aggregates={sum:v=>numbers(v).reduce((a,b)=>a+b,0),min:v=>numbers(v).length?Math.min(...numbers(v)):0,max:v=>numbers(v).length?Math.max(...numbers(v)):0,count:v=>numbers(v).length,average:v=>{const n=numbers(v);if(!n.length)throw Error('Unsupported Average of no numbers');return n.reduce((a,b)=>a+b,0)/n.length},counta:v=>v.filter(x=>x.type!=='Empty').length}
+const numeric={round:bank,cdbl:x=>x,cint:x=>{const n=bank(x);if(n<-32768||n>32767)throw Error('Unsupported CInt range');return n},sqr:x=>{if(x<0)throw Error('Unsupported Sqr of negative');return Math.sqrt(x)},abs:Math.abs,int:Math.floor,fix:Math.trunc,clng:x=>{const n=x%1&&Math.abs(x%1)===.5?2*Math.round(x/2):Math.round(x);if(Math.abs(n)>2147483647)throw Error('Unsupported CLng range');return n}}
+export function apply(account,name,[v,...rest]){
+ if(name==='chr'){if(!Number.isInteger(v.value)||v.value<0||v.value>127)throw Error('Unsupported Chr code');return str(String.fromCharCode(v.value))}
+ if(name==='space'){if(!Number.isInteger(v.value)||v.value<0)fault(5);if(v.value>100000)throw Error('Memory budget');return account(str(' '.repeat(v.value)))}
+ if(name==='asc'){if(v.type!=='String'||!v.value)fault(5);const code=v.value.charCodeAt(0);if(code>127)throw Error('Unsupported Asc character');return num(code)}
+ if(name==='strreverse'){if(v.type!=='String')throw Error('Unsupported argument to strreverse');return account(str([...v.value].reverse().join('')))}
+ if(name==='strcomp'){const [a,b]=[v,rest[0]].map(x=>{if(x.type!=='String'&&x.type!=='Empty')throw Error('Unsupported argument to strcomp');return String(x.value??'')});return num(a<b?-1:a>b?1:0)}
+ if(name==='format'){const digits={'0':0,'0.00':2,'#,##0':0,'#,##0.00':2},mask=rest[0].value;if(typeof v.value!=='number'||!Object.hasOwn(digits,mask))throw Error('Unsupported Format');return account(str(new Intl.NumberFormat('en-US',{minimumFractionDigits:digits[mask],maximumFractionDigits:digits[mask],useGrouping:mask.startsWith('#')}).format(v.value).replace(/^-(?=[0.,]+$)/,'')))}
+ if(name==='val'){if(v.type!=='String'&&v.type!=='Empty')throw Error('Unsupported argument to val');const source=String(v.value??'').replace(/[ \t\n]/g,'');if(/^&[ho]/i.test(source))throw Error('Unsupported Val radix');return num(Number((/^[+-]?(\d+(\.\d*)?|\.\d+)([ed][+-]?\d+)?/i.exec(source)?.[0]??'0').replace(/d/i,'e')))}
+ if(name==='iif')return truth(v)?rest[0]:rest[1]
+ if(name==='isempty')return val('Boolean',v.type==='Empty')
+ if(name==='isnumeric'){if(v.type==='String'||v.type==='Error'||v.type==='Date')throw Error('Unsupported argument to '+name);return val('Boolean',v.type!=='Null')}
+ if(name==='instr'||name==='replace'){
+  const all=[v,...rest],start=name==='instr'&&all.length===3?all.shift().value:1
+  const [s,find,to]=all.map(x=>{if(x.type!=='String'&&x.type!=='Empty')throw Error('Unsupported argument to '+name);return String(x.value??'')})
+  if(!Number.isInteger(start))throw Error('Unsupported argument to '+name)
+  if(start<1)fault(5)
+  if(name==='replace')return account(str(find?s.split(find).join(to):s))
+  return num(start>s.length?0:s.indexOf(find,start-1)+1)
+ }
+ if(v.type==='Null')return v
+ if(v.type==='Error')fault(13)
+ if(Object.hasOwn(numeric,name)){if(typeof v.value!=='number')throw Error('Unsupported argument to '+name);return num(numeric[name](v.value))}
+ if(v.type!=='String'&&v.type!=='Empty'&&(name==='len'||!['number','boolean'].includes(typeof v.value)))throw Error('Unsupported argument to '+name)
+ const s=text(v),[a,b]=rest.map(x=>{if(!Number.isInteger(x.value))throw Error('Unsupported argument to '+name);return x.value})
+ if(name==='len')return num(s.length)
+ if(name==='mid'&&(a<1||b<0)||(name==='left'||name==='right')&&a<0)fault(5)
+ const out=name==='cstr'?s:name==='ucase'?s.toUpperCase():name==='lcase'?s.toLowerCase():name==='trim'?s.replace(/^ +| +$/g,''):name==='left'?s.slice(0,a):name==='right'?s.slice(Math.max(0,s.length-a)):s.slice(a-1,b===undefined?undefined:a-1+b)
+ if((name==='ucase'||name==='lcase')&&out.length!==s.length)throw Error('Unsupported case conversion')
+ return account(str(out))
+}

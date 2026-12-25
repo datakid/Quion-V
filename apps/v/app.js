@@ -9,7 +9,7 @@ import {rename,lex} from '../../engines/vba/analyze.js'
 const $=id=>document.getElementById(id),esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
 const icon=n=>`<i data-lucide="${n}"></i>`,icons=()=>window.lucide?.createIcons(),btn=(id,ic,label='',title=label)=>`<button id="${id}" title="${title}" aria-label="${title}">${icon(ic)}${label}</button>`
 const rt=new Runtime(new URL('../../engines/vba/worker.js',import.meta.url)),dialog=$('dialog'),view=$('view'),tools=$('tools')
-let project,a,mi=0,line=0,page='Inspector',mode='Source',rev=0,toast,entry,paused,preview,closed=new Set,analysisTab='Findings'
+let project,a,mi=0,line=0,page='Inspector',mode='Source',rev=0,toast,entry,paused,closed=new Set,analysisTab='Findings'
 const current=()=>project.modules[mi],request=(operation,payload)=>rt.request('v',rev,payload,{engine:'vba',operation})
 function modal(title,html){$('heading').textContent=title;$('content').innerHTML=html;enhance(dialog);if(!dialog.open)dialog.showModal();icons()}
 function notice(s){clearTimeout(toast);$('message').textContent=s;$('message').hidden=false;toast=setTimeout(()=>$('message').hidden=true,3000)}
@@ -30,7 +30,7 @@ async function load(payload){
   if(result.xml)try{result.book=snapshot(result.xml)}catch{result.snapshotWarning='Snapshot unavailable: unsupported worksheet XML.'}
   if(result.path&&!result.xml)result.snapshotWarning='XLSB worksheet snapshots are not supported.'
   delete result.xml;project=result;a=result.a;project.title=result.sample?'SalesReport.xlsm':payload.files.length===1?payload.files[0].name:'Source exports';project.book??=blank()
-  closed.clear();$('search').value='';mi=line=0;entry=a.procs[0]?.id;paused=preview=null;page='Inspector';mode='Source';analysisTab='Findings';render()
+  closed.clear();$('search').value='';mi=line=0;entry=a.procs[0]?.id;paused=null;page='Inspector';mode='Source';analysisTab='Findings';render()
  }catch(e){if(rev===version)modal('Inspection stopped',`<p>${esc(e.message||e)}</p><p>No changes applied.</p>`)}finally{if(rev===version)$('message').hidden=true}
 }
 function link(loc,label,ic='arrow-up-right',suffix=true){return `<button class="row" data-go="${loc.mi}:${loc.line}">${icon(ic)}<span>${esc(label)}</span>${suffix?`<small>L${loc.line+1}</small>`:''}</button>`}

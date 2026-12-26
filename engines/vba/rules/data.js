@@ -1,6 +1,8 @@
 import {literalToken} from './actions.js'
 export function dataRules(context) {
   const {
+    isMatrix,
+    element,
     t,
     r,
     cursor,
@@ -21,7 +23,41 @@ export function dataRules(context) {
     location
   } = context
 
+  function loadsRange() {
+    const slot = slots.get(peek())
+    if (slot?.kind !== 'variant' || t[cursor.i + 1]?.k !== '=') return false
+    const save = cursor.i
+    const multi = cursor.multi
+    cursor.i += 2
+    let loads = false
+    if (isCell()) {
+      const node = cell()
+      loads = cursor.i === t.length && Boolean(node.refs || node.dyn || node.end || node.resize || node.region)
+    }
+    cursor.i = save
+    cursor.multi = multi
+    return loads
+  }
   return [
+    {
+      name: 'range-load',
+      when: () => loadsRange(),
+      run: () => {
+        const name = next().k
+        need('=')
+        slots.get(name).matrix = true
+        emit('load', {name, value: cell()})
+      }
+    },
+    {
+      name: 'range-dump',
+      when: () => isCell() && t.at(-2)?.k === '=' && Boolean(slots.get(t.at(-1).k)?.matrix),
+      run: () => {
+        const dest = cell()
+        need('=')
+        emit('dump', {dest, name: next().k})
+      }
+    },
     {
       name: 'debug-print',
       when: () => take('debug'),
@@ -61,7 +97,15 @@ export function dataRules(context) {
       name: 'assignment',
       when: () => true,
       run: () => {
-        const dest = isDict() ? entry() : isCell() ? cell() : isMember() ? member() : location()
+        const dest = isMatrix()
+          ? element()
+          : isDict()
+            ? entry()
+            : isCell()
+              ? cell()
+              : isMember()
+                ? member()
+                : location()
         if (dest.clear) {
           if (cursor.multi !== (dest.refs ? 1 : 0)) bad(r)
           emit('clear', {dest})

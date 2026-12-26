@@ -147,6 +147,8 @@ export function compile(modules, id, a = analyze(modules), graph = new Map()) {
     })
     const cursor = {i: 0, multi: 0}
     const {
+      isMatrix,
+      element,
       peek,
       proc,
       qualified,
@@ -191,6 +193,8 @@ export function compile(modules, id, a = analyze(modules), graph = new Map()) {
       continue
     }
     const rules = statementRules({
+      isMatrix,
+      element,
       userType,
       t,
       r,
@@ -227,7 +231,7 @@ export function compile(modules, id, a = analyze(modules), graph = new Map()) {
     rules.find(rule => rule.when()).run()
     if (cursor.i !== t.length) bad(r, t[cursor.i])
     if (stack.at(-1)?.loop === 'select' && !stack.at(-1).seen && t[0].k !== 'select') bad(r, t[0])
-    if (cursor.multi && !['assign', 'clear'].includes(code.at(-1)?.op)) bad(r, t[0])
+    if (cursor.multi && !['assign', 'clear', 'load', 'dump'].includes(code.at(-1)?.op)) bad(r, t[0])
   }
   if (stack.length || withs.length) bad(rows[p.end])
   for (const c of code)

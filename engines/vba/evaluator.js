@@ -241,6 +241,32 @@ export function createEvaluator({run, frame, limits, depth, invoke}) {
     })
     frame.get(c.name).values[0] = hit ? {sheet: name, ref: hit} : null
   }
+  function loadRange(c) {
+    const range = resolve(c.value)
+    const slot = frame.get(c.name)
+    const refs = range.refs ?? [range.ref]
+    const [h, w] = range.shape?.split('x').map(Number) ?? [1, 1]
+    const cells = refs.map(ref => account({...book.cell(range.sheet, ref, undefined, run.current)}))
+    slot.data = refs.length > 1 ? {h, w, cells} : null
+    if (!slot.data) slot.values[0] = cells[0]
+  }
+  function element(e, value) {
+    const data = frame.get(e.name).data
+    if (!data) fault(13)
+    const row = read(e.first).value
+    const col = read(e.second).value
+    if (!Number.isInteger(row) || !Number.isInteger(col) || row < 1 || col < 1 || row > data.h || col > data.w) fault(9)
+    const at = (row - 1) * data.w + col - 1
+    if (value) data.cells[at] = value
+    return data.cells[at]
+  }
+  function dumpRange(c) {
+    const data = frame.get(c.name).data
+    if (!data) throw Error('Unsupported array write')
+    const range = resolve(c.dest)
+    if (range.shape !== data.h + 'x' + data.w) throw Error('Unsupported array and range shape')
+    range.refs.forEach((ref, k) => book.cell(range.sheet, ref, account({...data.cells[k]}), run.current))
+  }
   function sortRange(c) {
     const range = resolve(c.range)
     const key = resolve(c.key)
@@ -368,7 +394,17 @@ export function createEvaluator({run, frame, limits, depth, invoke}) {
     if (e.type) return e
     if (e.op === 'call') return call(e)
     if (e.op === 'err') return num(run.err)
-    if (e.op === 'local') return local(e)
+    if (e.op === 'element') return element(e)
+    if (e.op === 'extentOf') {
+      const data = frame.get(e.name).data
+      const dimension = read(e.dimension).value
+      if (!data || (dimension !== 1 && dimension !== 2)) fault(9)
+      return num(!e.upper ? 1 : dimension === 1 ? data.h : data.w)
+    }
+    if (e.op === 'local') {
+      if (frame.get(e.name).data) throw Error('Unsupported whole-array use')
+      return local(e)
+    }
     if (e.op === 'cell') {
       if (e.clear || e.refs) throw Error('Unsupported multi-cell value')
       return cell(e)
@@ -442,6 +478,9 @@ export function createEvaluator({run, frame, limits, depth, invoke}) {
     entryAccess,
     deleteRows,
     sortRange,
+    loadRange,
+    dumpRange,
+    element,
     findCell,
     read
   }

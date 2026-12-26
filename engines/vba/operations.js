@@ -6,6 +6,9 @@ import {split} from './ranges.js'
 export function createOperations({run, frame, limits, code, flow, evaluator}) {
   const {book, output, skipped, account} = run
   const {
+    loadRange,
+    dumpRange,
+    element,
     local,
     sheetNamed,
     single,
@@ -23,6 +26,8 @@ export function createOperations({run, frame, limits, code, flow, evaluator}) {
     read
   } = evaluator
   const operations = {
+    load: loadRange,
+    dump: dumpRange,
     sort: sortRange,
     find: findCell,
     setnothing(c) {
@@ -151,7 +156,7 @@ export function createOperations({run, frame, limits, code, flow, evaluator}) {
           refs.forEach((ref, k) => cell({...dest, ref, refs: null}, all ? all[k] : account({...one})))
         } else {
           const v = account(read(value))
-          ;(({cell, member, entry: entryAccess})[dest.op] ?? local)(dest, v)
+          ;(({cell, member, entry: entryAccess, element})[dest.op] ?? local)(dest, v)
         }
       }
     },

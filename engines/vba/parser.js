@@ -142,6 +142,16 @@ export function createParser({a, modules, p, r, t, slots, code, graph, bad, comp
     need('value')
     return {op: 'member', name, offset}
   }
+  const isMatrix = () => slots.get(peek())?.matrix && t[cursor.i + 1]?.k === '('
+  function element() {
+    const name = next().k
+    need('(')
+    const row = expr()
+    need(',')
+    const col = expr()
+    need(')')
+    return {op: 'element', name, first: row, second: col}
+  }
   function location() {
     const x = next(),
       slot = slots.get(x.k)
@@ -362,6 +372,15 @@ export function createParser({a, modules, p, r, t, slots, code, graph, bad, comp
     if (isDict()) return entry()
     if (isCell()) return cell()
     if (isMember()) return member()
+    if (isMatrix()) return element()
+    if ((peek() === 'ubound' || peek() === 'lbound') && slots.get(t[cursor.i + 2]?.k)?.matrix) {
+      const upper = next().k === 'ubound'
+      need('(')
+      const name = next().k
+      const dimension = take(',') ? expr() : num(1)
+      need(')')
+      return {op: 'extentOf', name, upper, dimension}
+    }
     if ((peek() === 'ubound' || peek() === 'lbound') && t[cursor.i + 1]?.k === '(' && t[cursor.i].def == null) {
       const upper = next().k === 'ubound'
       need('(')
@@ -463,6 +482,8 @@ export function createParser({a, modules, p, r, t, slots, code, graph, bad, comp
   }
   return {
     peek,
+    isMatrix,
+    element,
     proc,
     qualified,
     sheetSource,

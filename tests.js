@@ -504,5 +504,9 @@ await test('whole columns outside functions refuse at run time', async () => {
     return String(e).includes('whole-column')
   }
 })
+await test('range to Variant array and back', async () =>
+  (await printed(
+    'Sub Main()\nDim v As Variant\nDim i As Long\nRange("H1:I3") = 2\nv = Range("H1:I3").Value\nFor i = 1 To UBound(v, 1)\nv(i, 2) = v(i, 1) * i\nNext\nRange("K1").Resize(UBound(v, 1), UBound(v, 2)).Value = v\nDebug.Print v(3, 2) & Range("L2") & UBound(v, 2)\nEnd Sub'
+  )) === '642')
 log('Finished')
 results.dataset.finished = 'true'

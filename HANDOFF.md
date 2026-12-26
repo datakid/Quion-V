@@ -29,11 +29,10 @@ Work on this branch, not main. VBA only, no M or DAX. No code comments. No nativ
 
 Next, in order, without stopping between items:
 
-1. Move the statement branches left in `compiler.js` and the chains in `operations.js` and `evaluator.js` into lookup tables.
-2. Raise Integer and Long overflow inside expressions.
-3. Add user-defined Type, Range.Find with explicit LookAt, Range.Sort, row insert and fixed-input date functions. Refuse anything whose Excel behavior cannot be matched.
-4. Add watches and breakpoints.
-5. Compare against native Excel once the owner supplies macros and their outputs.
+1. Raise Integer and Long overflow inside expressions.
+2. Add user-defined Type, Range.Find with explicit LookAt, Range.Sort, row insert and fixed-input date functions. Refuse anything whose Excel behavior cannot be matched.
+3. Add watches and breakpoints.
+4. Compare against native Excel once the owner supplies macros and their outputs.
 
 ## Remaining gates, in order
 

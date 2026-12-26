@@ -173,6 +173,42 @@ export function createEvaluator({run, frame, limits, depth, invoke}) {
     }
     return map.get(id).value
   }
+  function move(name, cells, to, from) {
+    const next = from ? (cells.get(from) ?? empty) : empty
+    if (next.type !== 'Empty' || (cells.get(to) ?? empty).type !== 'Empty')
+      book.cell(name, to, account({...next}), run.current)
+  }
+  function insertRows(name, cells, row, count, used) {
+    const last = Math.max(...used.map(([y]) => y))
+    const columns = [...new Set(used.map(([, x]) => x))]
+    for (let y = last + count; y >= row; y--)
+      for (const x of columns) move(name, cells, address(y, x), y - count >= row ? address(y - count, x) : null)
+  }
+  function sortRange(c) {
+    const range = resolve(c.range)
+    const key = resolve(c.key)
+    const name = range.sheet ?? book.active
+    const cells = book.sheets.get(name)
+    const refs = range.refs ?? [range.ref]
+    const [, width] = range.shape?.split('x').map(Number) ?? [1, 1]
+    const column = split(key.ref)[1] - split(refs[0])[1]
+    if (!cells || column < 0 || column >= width) fault(1004)
+    if (refs.some(ref => cells.get(ref)?.formula != null)) throw Error('Unsupported Sort of formulas')
+    const rows = []
+    for (let i = c.header ? width : 0; i < refs.length; i += width)
+      rows.push(refs.slice(i, i + width).map(ref => account({...book.cell(name, ref, undefined, run.current)})))
+    const rank = v => ['number', 'string', 'boolean'].indexOf(typeof v.value)
+    const collator = new Intl.Collator('en', {sensitivity: 'accent'})
+    const order = (x, y) =>
+      rank(x) - rank(y) || (typeof x.value === 'string' ? collator.compare(x.value, y.value) : x.value - y.value)
+    rows.sort((first, second) => {
+      const x = first[column]
+      const y = second[column]
+      if (x.type === 'Empty' || y.type === 'Empty') return (x.type === 'Empty') - (y.type === 'Empty')
+      return c.descending ? order(y, x) : order(x, y)
+    })
+    rows.flat().forEach((value, k) => book.cell(name, refs[k + (c.header ? width : 0)], value, run.current))
+  }
   function deleteRows(c) {
     let name,
       row,
@@ -194,6 +230,7 @@ export function createEvaluator({run, frame, limits, depth, invoke}) {
       .map(([ref]) => split(ref))
       .filter(([y]) => y >= row)
     if (!used.length) return
+    if (c.insert) return insertRows(name, cells, row, count, used)
     const last = Math.max(...used.map(([y]) => y)),
       columns = [...new Set(used.map(([, x]) => x))]
     for (let y = row; y <= last; y++)
@@ -333,5 +370,20 @@ export function createEvaluator({run, frame, limits, depth, invoke}) {
     }
     return num(n)
   }
-  return {local, sheetNamed, single, resolve, cell, call, set, member, table, keyOf, entryAccess, deleteRows, read}
+  return {
+    local,
+    sheetNamed,
+    single,
+    resolve,
+    cell,
+    call,
+    set,
+    member,
+    table,
+    keyOf,
+    entryAccess,
+    deleteRows,
+    sortRange,
+    read
+  }
 }

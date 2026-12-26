@@ -91,14 +91,28 @@ export function compile(modules, id, a = analyze(modules), graph = new Map()) {
   for (const r of rows)
     if (r.t[0]?.k === '#' || r.t.some(x => x.k === 'declare') || (r.t[0]?.k === 'option' && r.t[1]?.k !== 'explicit'))
       bad(r)
+  function userType(name) {
+    for (const [i, module] of modules.entries()) {
+      if (module.kind !== 'Standard') continue
+      const rows = a.rows[i]
+      const at = rows.findIndex(
+        row => /^((public|private) )?type /.test(row.t.map(x => x.k).join(' ') + ' ') && row.t.at(-1)?.k === name
+      )
+      if (at < 0) continue
+      const end = rows.findIndex((row, j) => j > at && row.t[0]?.k === 'end' && row.t[1]?.k === 'type')
+      if (end > at) return rows.slice(at + 1, end)
+    }
+    return null
+  }
   function fieldsFor(type, r) {
     const matches = modules
       .map((m, i) => (m.kind === 'Class' && m.name.toLowerCase() === type.k ? i : -1))
       .filter(i => i >= 0)
-    if (matches.length !== 1) bad(r, type)
+    const declared = matches.length ? null : userType(type.k)
+    if (matches.length !== 1 && !declared) bad(r, type)
     const fields = new Map()
-    for (const row of a.rows[matches[0]]) {
-      const t = row.t
+    for (const row of declared ?? a.rows[matches[0]]) {
+      const t = declared && row.t.length ? [{k: 'public'}, ...row.t] : row.t
       if (!t.length || t.map(x => x.k).join(' ') === 'option explicit') continue
       if (
         t.length !== 4 ||
@@ -177,6 +191,7 @@ export function compile(modules, id, a = analyze(modules), graph = new Map()) {
       continue
     }
     const rules = statementRules({
+      userType,
       t,
       r,
       cursor,

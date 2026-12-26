@@ -477,5 +477,17 @@ await test('typed arithmetic overflows like VBA, Variants promote', async () => 
     'Sub Main()\nDim v, n As Long, i As Integer\nOn Error Resume Next\nn = 200 * 200\nDebug.Print Err.Number\nOn Error Resume Next\ni = 300\nn = i * i\nDebug.Print Err.Number\nOn Error Resume Next\nv = 200\nn = v * 200\nDebug.Print n & "," & Err.Number\nn = 200& + 0\nn = 40000 * 2\nDebug.Print n\nEnd Sub'
   return (await printed(body.replace('n = 200& + 0\n', ''))) === '6,6,40000,0,80000'
 })
+await test('user-defined Type', async () =>
+  (
+    await run(
+      await source(
+        'Type Person\nName As String\nAge As Long\nEnd Type\nSub Main()\nDim p As Person\np.Name = "Ann"\np.Age = 30\nDebug.Print p.Name & p.Age\nEnd Sub'
+      )
+    )
+  ).output[0].value === 'Ann30')
+await test('Sort with header and row insert', async () =>
+  (await printed(
+    'Sub Main()\nRange("A1:Z50").ClearContents\nRange("A1") = "n"\nRange("A2") = 2\nRange("A3") = "b"\nRange("A4") = 1\nRange("A1:A5").Sort Key1:=Range("A1"), Order1:=xlAscending, Header:=xlYes\nRows(2).Insert\nDebug.Print Range("A1") & Range("A2") & Range("A3") & Range("A4") & Range("A5")\nEnd Sub'
+  )) === 'n12b')
 log('Finished')
 results.dataset.finished = 'true'

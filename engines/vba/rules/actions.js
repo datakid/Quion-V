@@ -45,7 +45,7 @@ export function actionsRules(context) {
     for (const [j, x] of t.entries()) {
       if (x.k === '(') depth++
       else if (x.k === ')') depth--
-      else if (!depth && x.k === '.' && ['copy', 'delete'].includes(t[j + 1]?.k)) return t[j + 1].k
+      else if (!depth && x.k === '.' && ['copy', 'delete', 'insert', 'sort'].includes(t[j + 1]?.k)) return t[j + 1].k
     }
     return null
   })()
@@ -106,8 +106,32 @@ export function actionsRules(context) {
       }
     },
     {
+      name: 'range-sort',
+      when: () => method === 'sort',
+      run: () => {
+        if (!isCell()) bad(r, t[0])
+        const range = cell(true)
+        need('.')
+        need('sort')
+        const options = {}
+        do {
+          const option = t[cursor.i++]?.k
+          need(':')
+          need('=')
+          if (option === 'key1' && isCell()) options.key = cell(true)
+          else if (option === 'order1' && ['xlascending', 'xldescending'].includes(peek()))
+            options.descending = t[cursor.i++].k === 'xldescending'
+          else if (option === 'header' && ['xlyes', 'xlno'].includes(peek()))
+            options.header = t[cursor.i++].k === 'xlyes'
+          else bad(r, t[cursor.i - 1])
+        } while (take(','))
+        if (!options.key || options.header === undefined) bad(r, t[0])
+        emit('sort', {range, ...options})
+      }
+    },
+    {
       name: 'row-delete',
-      when: () => method === 'delete',
+      when: () => method === 'delete' || method === 'insert',
       run: () => {
         const at = t.findIndex((x, j) => x.k === 'rows' && t[j + 1]?.k === '(')
         if (at >= 0 && at <= 2) {
@@ -118,16 +142,16 @@ export function actionsRules(context) {
           const row = expr()
           need(')')
           need('.')
-          need('delete')
-          emit('rowdelete', {sheetVar, row})
+          need(method)
+          emit('rowdelete', {sheetVar, row, insert: method === 'insert'})
         } else {
           if (!isCell()) bad(r, t[0])
           const range = cell(true)
           need('.')
           need('entirerow')
           need('.')
-          need('delete')
-          emit('rowdelete', {range})
+          need(method)
+          emit('rowdelete', {range, insert: method === 'insert'})
         }
       }
     }

@@ -1,6 +1,7 @@
 import {defaults, num} from '../values.js'
 export function declarationsRules(context) {
   const {
+    userType,
     t,
     r,
     cursor,
@@ -97,6 +98,9 @@ export function declarationsRules(context) {
             if (array) bad(r, x)
             if (take('collection')) collection = true
             else fields = fieldsFor(next(), r)
+          } else if (userType(peek())) {
+            if (array) bad(r, x)
+            fields = fieldsFor(next(), r)
           } else kind = next().k
         }
         if (!defaults.has(kind) || (budget.units += hi - lo + 1) > 8192) bad(r, x)

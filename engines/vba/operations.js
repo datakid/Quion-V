@@ -5,9 +5,24 @@ import {split} from './ranges.js'
 
 export function createOperations({run, frame, limits, code, flow, evaluator}) {
   const {book, output, skipped, account} = run
-  const {local, sheetNamed, single, resolve, cell, call, set, member, table, keyOf, entryAccess, deleteRows, read} =
-    evaluator
+  const {
+    local,
+    sheetNamed,
+    single,
+    resolve,
+    cell,
+    call,
+    set,
+    member,
+    table,
+    keyOf,
+    entryAccess,
+    sortRange,
+    deleteRows,
+    read
+  } = evaluator
   const operations = {
+    sort: sortRange,
     dim() {},
     exit(c) {
       {

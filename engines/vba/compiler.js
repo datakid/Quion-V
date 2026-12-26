@@ -130,7 +130,17 @@ export function compile(modules, id, a = analyze(modules), graph = new Map()) {
   }
   const statements = logicalLines(p, m, rows, bad)
   const withs = [],
-    host = ['worksheets', 'sheets', 'activesheet', 'thisworkbook', 'range', 'cells', 'font', 'interior']
+    host = [
+      'worksheets',
+      'sheets',
+      'activesheet',
+      'thisworkbook',
+      'activeworkbook',
+      'range',
+      'cells',
+      'font',
+      'interior'
+    ]
   addModuleScope({a, p, rows, statements, slots, bad})
   const labels = new Map()
   for (const r of statements) {
@@ -183,8 +193,8 @@ export function compile(modules, id, a = analyze(modules), graph = new Map()) {
     if (t[0].k === 'with') {
       const prefix = t.slice(1)
       if (
-        (!host.includes(prefix[0]?.k) && slots.get(prefix[0]?.k)?.kind !== 'sheet') ||
-        prefix.some(z => z.type === 'id' && !host.includes(z.k) && slots.get(z.k)?.kind !== 'sheet')
+        (!host.includes(prefix[0]?.k) && !['sheet', 'range'].includes(slots.get(prefix[0]?.k)?.kind)) ||
+        prefix.some(z => z.type === 'id' && !host.includes(z.k) && !['sheet', 'range'].includes(slots.get(z.k)?.kind))
       )
         bad(r, t[0])
     }

@@ -3,11 +3,28 @@ export function callsRules(context) {
 
   return [
     {
+      name: 'err-method',
+      when: () => peek() === 'err' && ['raise', 'clear'].includes(t[cursor.i + 2]?.k),
+      run: () => {
+        cursor.i += 2
+        if (next().k === 'clear') return emit('errclear', {})
+        const number = expr()
+        const rest = []
+        while (take(',')) rest.push(expr())
+        emit('raise', {number, description: rest[1]})
+      }
+    },
+    {
       name: 'split',
-      when: () => slots.get(peek())?.dynamic && t[cursor.i + 1]?.k === '=' && t[cursor.i + 2]?.k === 'split',
+      when: () => {
+        const slot = slots.get(peek())
+        const target = slot?.dynamic || (slot?.kind === 'variant' && !slot.matrix)
+        return target && t[cursor.i + 1]?.k === '=' && t[cursor.i + 2]?.k === 'split'
+      },
       run: () => {
         const x = next()
         cursor.i += 2
+        slots.get(x.k).array = true
         if (!['string', 'variant'].includes(slots.get(x.k).kind)) bad(r, x)
         need('(')
         const text = expr()

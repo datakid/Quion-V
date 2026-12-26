@@ -7,6 +7,7 @@ import {createOperations} from './operations.js'
 const controls = ['for', 'next', 'if', 'select']
 function recover(error, c, flow, run, procedure) {
   if (error.pause) throw error
+  run.raised = error.text ? {number: error.number, text: error.text} : null
   if (flow.handler != null && !flow.active && error.number) {
     run.err = error.number
     flow.active = true
@@ -32,6 +33,7 @@ function createRun(snapshot) {
     output: [],
     skipped: [],
     globals: new Map(),
+    added: new Set(),
     steps: 0,
     used: 0,
     err: 0,
@@ -67,9 +69,10 @@ function paused(run, c, procedure, frame) {
     output: run.output
   }
 }
-export function simulate({modules, id, snapshot, pauseAt, breakAt, after = -1}) {
+export function simulate({modules, id, snapshot, pauseAt, breakAt, after = -1, answers = []}) {
   const root = compile(modules, id)
   const run = createRun(snapshot)
+  run.answers = [...answers]
   function invoke({p, code, slots}, bound, depth) {
     if (depth > 64) throw Error('Stack limit')
     const frame = createFrame(slots, bound, run.globals)

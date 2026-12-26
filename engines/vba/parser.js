@@ -50,7 +50,7 @@ export function createParser({a, modules, p, r, t, slots, code, graph, bad, comp
   }
   function sheetSource() {
     let sheet = null
-    const book = take('thisworkbook')
+    const book = take('thisworkbook') || take('activeworkbook')
     if (book) need('.')
     if (take('worksheets') || take('sheets')) {
       need('(')
@@ -138,7 +138,10 @@ export function createParser({a, modules, p, r, t, slots, code, graph, bad, comp
     const name = next().k,
       offset = shift()
     need('.')
-    if (['row', 'column', 'address'].includes(peek())) return {op: 'meta', name, offset, what: next().k}
+    if (['row', 'column', 'address'].includes(peek())) {
+      const what = next().k
+      return {op: 'meta', name, offset, what, absolute: addressFlags(what)}
+    }
     need('value')
     return {op: 'member', name, offset}
   }
@@ -151,6 +154,17 @@ export function createParser({a, modules, p, r, t, slots, code, graph, bad, comp
     const col = expr()
     need(')')
     return {op: 'element', name, first: row, second: col}
+  }
+  function addressFlags(what) {
+    if (what !== 'address' || !take('(')) return [true, true]
+    const flags = []
+    do {
+      const flag = next()?.k
+      if (flag !== 'true' && flag !== 'false') bad(r, t[0])
+      flags.push(flag === 'true')
+    } while (take(','))
+    need(')')
+    return [flags[0], flags[1] ?? true]
   }
   function location() {
     const x = next(),
@@ -173,12 +187,14 @@ export function createParser({a, modules, p, r, t, slots, code, graph, bad, comp
   }
   function cell(bare) {
     let sheet, ref, row, col
-    let sheetVar
-    const book = take('thisworkbook')
+    let sheetVar, sheetExpr
+    const book = take('thisworkbook') || take('activeworkbook')
     if (book) need('.')
     if (take('worksheets') || take('sheets')) {
       need('(')
-      sheet = literal()
+      const key = expr()
+      if (key.type === 'String') sheet = key.value
+      else sheetExpr = key
       need(')')
       need('.')
     } else if (book) bad(r, t[0])
@@ -217,6 +233,13 @@ export function createParser({a, modules, p, r, t, slots, code, graph, bad, comp
           }
         } else dyn = e
       }
+    } else if (
+      peek() === 'cells' &&
+      t[cursor.i + 1]?.k === '.' &&
+      ['clear', 'clearcontents'].includes(t[cursor.i + 2]?.k)
+    ) {
+      cursor.i += 3
+      return {op: 'cell', clear: true, all: true, sheet, sheetVar, sheetExpr}
     } else {
       need('cells')
       need('(')
@@ -251,14 +274,17 @@ export function createParser({a, modules, p, r, t, slots, code, graph, bad, comp
     const moved = end || region || offset || resize
     if (region && (offset || resize)) bad(r, t[0])
     if (moved && refs) bad(r, t[0])
-    const node = {sheet, sheetVar, row, col, ref, dyn, end, region, offset, resize, refs, shape}
+    if (peek() === '.' && t[cursor.i + 1]?.k === 'cells' && t[cursor.i + 2]?.k !== '(' && t[cursor.i + 2]?.k !== '.')
+      cursor.i += 2
+    const node = {sheet, sheetVar, sheetExpr, row, col, ref, dyn, end, region, offset, resize, refs, shape}
     if (bare) {
       if (!ref && !dyn && !row) bad(r, t[0])
       return {...node, refs: dyn || moved || !ref ? null : (refs ?? [ref])}
     }
     if (peek() === '.' && ['row', 'column', 'address'].includes(t[cursor.i + 1]?.k)) {
       cursor.i++
-      return {op: 'prop', what: next().k, range: node}
+      const what = next().k
+      return {op: 'prop', what, range: node, absolute: addressFlags(what)}
     }
     if (peek() === '.' && ['count', 'rows', 'columns'].includes(t[cursor.i + 1]?.k)) {
       cursor.i++
@@ -270,13 +296,13 @@ export function createParser({a, modules, p, r, t, slots, code, graph, bad, comp
       return {op: 'extent', what, range: node}
     }
     const dotted = take('.'),
-      clear = dotted && take('clearcontents')
+      clear = dotted && (take('clearcontents') || take('clear'))
     if (dotted && !clear && !take('value2')) need('value')
     if (refs) cursor.multi++
-    return {op: 'cell', end, region, resize, sheet, sheetVar, row, col, ref, refs, shape, clear, offset, dyn}
+    return {op: 'cell', end, region, resize, sheet, sheetVar, sheetExpr, row, col, ref, refs, shape, clear, offset, dyn}
   }
   const isCell = () =>
-    ['worksheets', 'sheets', 'activesheet', 'thisworkbook', 'range', 'cells'].includes(peek()) ||
+    ['worksheets', 'sheets', 'activesheet', 'thisworkbook', 'activeworkbook', 'range', 'cells'].includes(peek()) ||
     slots.get(peek())?.kind === 'sheet'
   function atom() {
     const x = t[cursor.i]
@@ -325,6 +351,7 @@ export function createParser({a, modules, p, r, t, slots, code, graph, bad, comp
     }
     if (take('err')) {
       need('.')
+      if (take('description')) return {op: 'errText'}
       need('number')
       return {op: 'err'}
     }
@@ -389,15 +416,32 @@ export function createParser({a, modules, p, r, t, slots, code, graph, bad, comp
       need(')')
       return {op: 'bound', name, upper}
     }
-    if (Object.hasOwn(constants, peek()) && t[cursor.i].def == null && !slots.has(peek()))
-      return str(constants[next().k])
+    if (Object.hasOwn(constants, peek()) && t[cursor.i].def == null && !slots.has(peek())) {
+      const constant = constants[next().k]
+      return typeof constant === 'number' ? num(constant) : str(constant)
+    }
+    if ((peek() === 'inputbox' || peek() === 'msgbox') && t[cursor.i + 1]?.k === '(' && t[cursor.i].def == null) {
+      const kind = next().k
+      need('(')
+      const args = [expr()]
+      while (take(',')) args.push(expr())
+      need(')')
+      return {op: 'ask', kind, prompt: args[0]}
+    }
     const skip = peek() === 'application' && t[cursor.i + 1]?.k === '.' ? 2 : 0
-    const direct = skip === 2 && Object.hasOwn(aggregates, t[cursor.i + 2]?.k)
+    const direct =
+      skip === 2 && (Object.hasOwn(aggregates, t[cursor.i + 2]?.k) || ['match', 'vlookup'].includes(t[cursor.i + 2]?.k))
     if (direct || t[cursor.i + skip]?.k === 'worksheetfunction') {
       cursor.i += direct ? 2 : skip + 1
       if (!direct) need('.')
       const name = next().k
-      if (['match', 'vlookup', 'countif', 'sumif'].includes(name)) {
+      if (name === 'trim') {
+        need('(')
+        const value = expr()
+        need(')')
+        return {op: 'fn', name: 'sheettrim', args: [value]}
+      }
+      if (['match', 'vlookup', 'countif', 'sumif', 'countifs', 'sumifs'].includes(name)) {
         const area = () => {
             if (!isCell()) bad(r, t[cursor.i])
             return cell(true)
@@ -407,7 +451,7 @@ export function createParser({a, modules, p, r, t, slots, code, graph, bad, comp
             const mode = next()?.k
             if (mode !== '0' && mode !== 'false') bad(r, t[0])
           },
-          node = {op: 'lookup', name}
+          node = {op: 'lookup', name, soft: direct}
         need('(')
         if (name === 'match' || name === 'vlookup') {
           node.key = expr()
@@ -419,20 +463,49 @@ export function createParser({a, modules, p, r, t, slots, code, graph, bad, comp
           }
           exact()
         } else {
+          if (name === 'sumifs') {
+            node.sum = area()
+            need(',')
+          }
           node.range = area()
           need(',')
           node.key = expr()
           if (name === 'sumif' && take(',')) node.sum = area()
+          node.more = []
+          while (name.endsWith('ifs') && take(',')) {
+            const range = area()
+            need(',')
+            node.more.push([range, expr()])
+          }
         }
         need(')')
         return node
       }
+      if (name === 'round' || name === 'roundup' || name === 'rounddown') {
+        need('(')
+        const value = expr()
+        need(',')
+        const digits = expr()
+        need(')')
+        return {op: 'rounding', name, value, digits}
+      }
       if (!Object.hasOwn(aggregates, name)) bad(r, t[cursor.i - 1])
       need('(')
-      if (!isCell()) bad(r, t[cursor.i])
-      const range = cell(true)
+      const parts = []
+      do {
+        const save = cursor.i
+        if (isCell()) {
+          const range = cell(true)
+          if (peek() === ',' || peek() === ')') {
+            parts.push({range})
+            continue
+          }
+          cursor.i = save
+        }
+        parts.push({value: expr()})
+      } while (take(','))
       need(')')
-      return {op: 'aggregate', name, range}
+      return {op: 'aggregate', name, parts}
     }
     const other = qualified()
     if (other) {

@@ -51,7 +51,7 @@ export function actionsRules(context) {
     return null
   })()
   function withTarget() {
-    const book = take('thisworkbook')
+    const book = take('thisworkbook') || take('activeworkbook')
     if (book) need('.')
     let sheet = false
     if (take('worksheets') || take('sheets')) {
@@ -61,7 +61,7 @@ export function actionsRules(context) {
       sheet = true
     } else if (book) bad(r, t[0])
     else if (take('activesheet')) sheet = true
-    else if (slots.get(peek())?.kind === 'sheet') {
+    else if (['sheet', 'range'].includes(slots.get(peek())?.kind)) {
       cursor.i++
       sheet = true
     }

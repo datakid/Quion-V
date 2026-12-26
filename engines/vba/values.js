@@ -8,6 +8,7 @@ export const defaults = new Map([
   ['integer', val('Integer', 0)],
   ['double', num(0)],
   ['boolean', val('Boolean', false)],
+  ['date', val('Date', 0)],
   ['string', str('')]
 ])
 export const fault = number => {
@@ -26,6 +27,11 @@ export function cast(kind, v) {
   if (kind === 'variant' || kind === v.type.toLowerCase()) return v
   if (v.type === 'Null') fault(94)
   if (v.type === 'Error') fault(13)
+  if (kind === 'date') {
+    if (v.type === 'Empty') return val('Date', 0)
+    if (typeof v.value === 'number') return val('Date', v.value)
+    throw Error('Unsupported Date conversion')
+  }
   if (v.type === 'Date') throw Error('Unsupported Date conversion')
   if (kind === 'string') return str(text(v))
   if (kind === 'boolean') {

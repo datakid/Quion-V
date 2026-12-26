@@ -26,7 +26,59 @@ export function createOperations({run, frame, limits, code, flow, evaluator}) {
     read
   } = evaluator
   const operations = {
+    errclear() {
+      run.err = 0
+      run.raised = null
+    },
+    raise(c) {
+      const number = read(c.number).value
+      if (!Number.isInteger(number) || !number) fault(5)
+      const custom = c.description ? String(read(c.description).value) : null
+      const error = Error(custom ?? 'VBA error ' + number)
+      error.number = number
+      error.text = custom
+      throw error
+    },
     load: loadRange,
+    array(c) {
+      const slot = frame.get(c.name)
+      slot.values = c.items.map(item => account(read(item)))
+      slot.lo = 0
+    },
+    redim2(c) {
+      const slot = frame.get(c.name)
+      const h = read(c.first).value
+      const w = read(c.second).value
+      if (!Number.isInteger(h) || !Number.isInteger(w) || h < 1 || w < 1 || h * w > 20000) fault(9)
+      run.used += 32 * h * w
+      if (run.used > 16777216) throw Error('Memory budget')
+      slot.data = {h, w, cells: Array(h * w).fill(defaults.get(slot.kind))}
+    },
+    addsheet(c) {
+      let n = 1
+      while (book.sheets.has('New sheet ' + n)) n++
+      const name = 'New sheet ' + n
+      book.sheets.set(name, new Map())
+      run.added.add(name)
+      book.active = name
+      if (c.name) frame.get(c.name).values[0] = name
+    },
+    rename(c) {
+      const from = c.name ? frame.get(c.name).values[0] : book.active
+      const to = read(c.value).value
+      if (!run.added.has(from)) throw Error('Unsupported rename of an existing sheet')
+      const taken = [...book.sheets.keys()].some(
+        name => name !== from && name.toLowerCase() === String(to).toLowerCase()
+      )
+      if (typeof to !== 'string' || !to || to.length > 31 || /[\\/?*:[\]]/.test(to) || taken) fault(1004)
+      book.sheets.set(to, book.sheets.get(from))
+      if (to !== from) book.sheets.delete(from)
+      for (const entry of book.history) if (entry.name === from) entry.name = to
+      run.added.delete(from)
+      run.added.add(to)
+      if (book.active === from) book.active = to
+      if (c.name) frame.get(c.name).values[0] = to
+    },
     dump: dumpRange,
     sort: sortRange,
     find: findCell,
@@ -141,6 +193,7 @@ export function createOperations({run, frame, limits, code, flow, evaluator}) {
     clear(c) {
       {
         const dest = resolve(c.dest)
+        if (dest.all) dest.refs = [...book.sheets.get(dest.sheet ?? book.active).keys()]
         for (const ref of dest.refs ?? [dest.ref]) cell({...dest, ref, refs: null}, account({...empty}))
       }
     },
@@ -192,8 +245,12 @@ export function createOperations({run, frame, limits, code, flow, evaluator}) {
         let items
         if (c.all) items = [...book.sheets.keys()]
         else if (c.dict) items = [...table(c.dict).values()].map(x => x.key)
-        else if (c.array) items = frame.get(c.array).values.slice()
-        else {
+        else if (c.array) {
+          const {values, data} = frame.get(c.array)
+          items = data
+            ? data.cells.map((_, k) => data.cells[(k % data.h) * data.w + Math.floor(k / data.h)])
+            : values.slice()
+        } else {
           const range = resolve(c.range)
           items = (range.refs ?? [range.ref]).map(ref => ({sheet: range.sheet, ref}))
         }

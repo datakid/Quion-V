@@ -1,3 +1,4 @@
+import {dateFunctions, formatDate} from './dates.js'
 import {val, fault, text, bank, truth, num, str} from './values.js'
 export const functions = {
   len: [1, 1],
@@ -11,13 +12,23 @@ export const functions = {
   clng: [1, 1],
   cint: [1, 1],
   cdbl: [1, 1],
-  round: [1, 1],
+  round: [1, 2],
   sqr: [1, 1],
   iif: [3, 3],
   isempty: [1, 1],
   isnumeric: [1, 1],
   instr: [2, 3],
   replace: [3, 3],
+  iserror: [1, 1],
+  dateserial: [3, 3],
+  year: [1, 1],
+  month: [1, 1],
+  day: [1, 1],
+  weekday: [1, 1],
+  dateadd: [3, 3],
+  datediff: [3, 3],
+  strconv: [2, 2],
+  string: [2, 2],
   val: [1, 1],
   strcomp: [2, 2],
   format: [2, 2],
@@ -29,7 +40,27 @@ export const functions = {
   int: [1, 1],
   fix: [1, 1]
 }
-export const constants = {vbcrlf: '\r\n', vbnewline: '\r\n', vblf: '\n', vbtab: '\t', vbnullstring: ''}
+export const constants = {
+  vbcrlf: '\r\n',
+  vbnewline: '\r\n',
+  vblf: '\n',
+  vbtab: '\t',
+  vbnullstring: '',
+  vbuppercase: 1,
+  vblowercase: 2,
+  vbpropercase: 3,
+  vbok: 1,
+  vbcancel: 2,
+  vbyes: 6,
+  vbno: 7,
+  vbokcancel: 1,
+  vbyesnocancel: 3,
+  vbyesno: 4,
+  vbcritical: 16,
+  vbquestion: 32,
+  vbexclamation: 48,
+  vbinformation: 64
+}
 export const numbers = v => v.filter(x => typeof x.value === 'number').map(x => x.value)
 export const aggregates = {
   sum: v => numbers(v).reduce((a, b) => a + b, 0),
@@ -65,6 +96,35 @@ const numeric = {
   }
 }
 export function apply(account, name, [v, ...rest]) {
+  if (name === 'sheettrim') {
+    if (v.type !== 'String' && v.type !== 'Empty') throw Error('Unsupported argument to Trim')
+    return account(
+      str(
+        String(v.value ?? '')
+          .replace(/ +/g, ' ')
+          .replace(/^ | $/g, '')
+      )
+    )
+  }
+  if (name === 'iserror') return val('Boolean', v.type === 'Error')
+  if (Object.hasOwn(dateFunctions, name)) return dateFunctions[name]([v, ...rest])
+  if (name === 'format' && rest[0].value === 'yyyy-mm-dd') return formatDate(v)
+  if (name === 'string') {
+    if (!Number.isInteger(v.value) || v.value < 0 || v.value > 100000 || !rest[0].value) fault(5)
+    return account(str(String(rest[0].value)[0].repeat(v.value)))
+  }
+  if (name === 'strconv') {
+    const mode = rest[0].value
+    if (v.type !== 'String' || ![1, 2, 3].includes(mode)) throw Error('Unsupported StrConv')
+    const proper = () => v.value.toLowerCase().replace(/(^|\s)(\S)/g, (_, gap, letter) => gap + letter.toUpperCase())
+    return account(str(mode === 1 ? v.value.toUpperCase() : mode === 2 ? v.value.toLowerCase() : proper()))
+  }
+  if (name === 'round' && rest.length) {
+    const digits = rest[0].value
+    if (typeof v.value !== 'number' || !Number.isInteger(digits) || digits < 0 || digits > 10)
+      throw Error('Unsupported argument to round')
+    return num(bank(Number((v.value * 10 ** digits).toPrecision(15))) / 10 ** digits)
+  }
   if (name === 'chr') {
     if (!Number.isInteger(v.value) || v.value < 0 || v.value > 127) throw Error('Unsupported Chr code')
     return str(String.fromCharCode(v.value))
@@ -116,6 +176,10 @@ export function apply(account, name, [v, ...rest]) {
   if (name === 'iif') return truth(v) ? rest[0] : rest[1]
   if (name === 'isempty') return val('Boolean', v.type === 'Empty')
   if (name === 'isnumeric') {
+    if (v.type === 'String') {
+      if (/^\s*-?\d+(\.\d+)?\s*$/.test(v.value)) return val('Boolean', true)
+      if (!/\d/.test(v.value)) return val('Boolean', false)
+    }
     if (v.type === 'String' || v.type === 'Error' || v.type === 'Date') throw Error('Unsupported argument to ' + name)
     return val('Boolean', v.type !== 'Null')
   }

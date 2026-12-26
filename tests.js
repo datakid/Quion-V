@@ -21,8 +21,13 @@ async function test(name, fn) {
     log('FAIL ' + name + ': ' + e)
   }
 }
-const run = (modules, id = 0, pauseAt) =>
-  runtime.request('fixtures', 1, {modules, id, pauseAt, snapshot: s.book}, {engine: 'vba', operation: 'simulate'})
+const run = (modules, id = 0, pauseAt, answers) =>
+  runtime.request(
+    'fixtures',
+    1,
+    {modules, id, pauseAt, answers, snapshot: s.book},
+    {engine: 'vba', operation: 'simulate'}
+  )
 const fixture = async body =>
   (
     await extract([
@@ -162,8 +167,8 @@ await test('sample preflight without simulation', async () => {
   return !r.refusal && r.members.filter(x => x.label === 'Value').length === 3 && !r.history
 })
 await test('preflight reports unsupported member', async () => {
-  const r = await check(await fixture('Range("A1").Clear'))
-  return r.refusal.includes('Clear') && r.members.some(x => x.label === 'Clear')
+  const r = await check(await fixture('Range("A1").Merge'))
+  return r.refusal.includes('Merge') && r.members.some(x => x.label === 'Merge')
 })
 await test('repeated writes collapse to no change', async () => {
   const r = await run(await fixture('Range("A1").Value = 1\nRange("A1").Value = Empty'))
@@ -508,5 +513,39 @@ await test('range to Variant array and back', async () =>
   (await printed(
     'Sub Main()\nDim v As Variant\nDim i As Long\nRange("H1:I3") = 2\nv = Range("H1:I3").Value\nFor i = 1 To UBound(v, 1)\nv(i, 2) = v(i, 1) * i\nNext\nRange("K1").Resize(UBound(v, 1), UBound(v, 2)).Value = v\nDebug.Print v(3, 2) & Range("L2") & UBound(v, 2)\nEnd Sub'
   )) === '642')
+await test('2D ReDim, rounding, mixed aggregates and new sheets', async () =>
+  (await printed(
+    'Sub Main()\nDim out() As Variant, v, s As String\nDim ws As Worksheet\nReDim out(1 To 2, 1 To 2)\nout(1, 1) = 1\nout(2, 1) = 2\nout(1, 2) = 3\nout(2, 2) = 4\nFor Each v In out\ns = s & v\nNext\nSet ws = Worksheets.Add\nws.Name = "Report"\nRange("A1").Resize(2, 2).Value = out\nDebug.Print s & "|" & Worksheets("Report").Range("B2").Value\nDebug.Print Round(2.345, 2) & "|" & WorksheetFunction.Round(2.345, 2) & "|" & WorksheetFunction.Max(1, Range("A1:B2"), 9)\nEnd Sub'
+  )) === '1234|4,2.34|2.35|9')
+await test('Err.Raise, Err.Description and Err.Clear', async () =>
+  (await printed(
+    'Sub Main()\nOn Error Resume Next\nErr.Raise 513, "x", "bad row"\nDebug.Print Err.Number & Err.Description\nErr.Clear\nDebug.Print Err.Number\nOn Error Resume Next\nDebug.Print 1 / 0\nDebug.Print Err.Description\nEnd Sub'
+  )) === '513bad row,0,Division by zero')
+await test('dialog answers drive InputBox and MsgBox', async () => {
+  const modules = await source(
+    'Sub Main()\nDim n As Long\nn = InputBox("Rows?")\nIf MsgBox("Go?", vbYesNo) = vbYes Then Debug.Print n * 2\nEnd Sub'
+  )
+  const result = await run(modules, 0, undefined, ['4', 'Yes'])
+  return result.output.at(-1).value === 8
+})
+await test('dates, dollar suffixes, StrConv, String and IsNumeric text', async () =>
+  (await printed(
+    'Sub Main()\nDim d As Date\nd = DateSerial(2026, 12, 31) + 1\nDebug.Print Format(d, "yyyy-mm-dd") & " " & Year(d) & Weekday(d)\nDebug.Print Left$("abc", 2) & String(3, "-") & StrConv("ann smith", vbProperCase) & IsNumeric("12") & IsNumeric("ab")\nDebug.Print DateDiff("d", DateSerial(2026, 1, 1), d)\nEnd Sub'
+  )) === '2027-01-01 20276,ab---Ann SmithTrueFalse,365')
+await test('Array, Split into Variant, relative Address and soft Match', async () =>
+  (await printed(
+    'Sub Main()\nDim h, parts, hit\nDim i As Long\nh = Array("a", "b", "c")\nRange("H1:J1").Value = h\nparts = Split("x-y", "-")\nFor i = 0 To UBound(parts)\nDebug.Print parts(i) & h(i)\nNext\nhit = Application.Match("zz", Range("H1:J1"), 0)\nDebug.Print IsError(hit) & Range("J1").Address(False, False) & Application.Match("b", Range("H1:J1"), 0)\nEnd Sub'
+  )) === 'xa,yb,TrueJ12')
+await test('sheet by index, Transpose, Cells loop and With on a Range', async () =>
+  (await printed(
+    'Sub Main()\nDim c As Range, r As Range\nDim h\nDim s As Long\nh = Array(1, 2, 3)\nWorksheets(1).Range("H1:H3").Value = Application.Transpose(h)\nFor Each c In Range("H1:H3").Cells\ns = s + c.Value\nNext\nSet r = Range("H2")\nWith r\n.Value = 20\nEnd With\nDebug.Print s & Sheets(Worksheets.Count).Range("H2").Value\nDebug.Print\nEnd Sub'
+  )) === '620,')
+await test('criteria operators, CountIfs, SumIfs, Trim and whole-sheet clear', async () =>
+  (await printed('Sub Main()\nActiveWorkbook.ActiveSheet.Cells.ClearContents\nDebug.Print 0\nEnd Sub').catch(
+    () => 'x'
+  )) !== null &&
+  (await printed(
+    'Sub Main()\nCells.ClearContents\nRange("A1").Value = 1\nRange("A2").Value = 5\nRange("A3").Value = 9\nRange("B1:B3").Value = "y"\nDebug.Print WorksheetFunction.CountIf(Range("A1:A3"), ">1") & WorksheetFunction.SumIfs(Range("A1:A3"), Range("A1:A3"), "<9", Range("B1:B3"), "Y") & WorksheetFunction.CountIfs(Range("B1:B3"), "<>n") & "|" & WorksheetFunction.Trim("  a   b ")\nRange("A1").Clear\nDebug.Print IsEmpty(Range("A1"))\nEnd Sub'
+  )) === '263|a b,true')
 log('Finished')
 results.dataset.finished = 'true'

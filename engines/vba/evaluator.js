@@ -3,6 +3,16 @@ import {val, fault, cast, bank, compare, like, number, num, str, text} from './v
 import {numbers, aggregates, apply} from './library.js'
 import {block, columnOf, split, jump} from './ranges.js'
 
+const descriptions = {
+  5: 'Invalid procedure call or argument',
+  6: 'Overflow',
+  9: 'Subscript out of range',
+  11: 'Division by zero',
+  13: 'Type mismatch',
+  91: 'Object variable or With block variable not set',
+  94: 'Invalid use of Null',
+  457: 'This key is already associated with an element of this collection'
+}
 export function createEvaluator({run, frame, limits, depth, invoke}) {
   const {book, account} = run
   function at(e) {
@@ -67,7 +77,7 @@ export function createEvaluator({run, frame, limits, depth, invoke}) {
     return block(address(1, from) + ':' + address(last, to))
   }
   function resolve(e, clip) {
-    if (!(e.row || e.end || e.region || e.offset || e.resize || e.dyn || e.sheetVar)) return e
+    if (!(e.row || e.end || e.region || e.offset || e.resize || e.dyn || e.sheetVar || e.sheetExpr)) return e
     const found = locate(e, clip)
     if (!(found.row || found.end || found.region || found.offset || found.resize)) return found
     let ref = found.ref ?? address(read(found.row).value, columnOf(read(found.col)))
@@ -98,7 +108,14 @@ export function createEvaluator({run, frame, limits, depth, invoke}) {
       ...box
     }
   }
+  function sheetByKey(key) {
+    if (typeof key.value === 'string') return key.value
+    const name = [...book.sheets.keys()][key.value - 1]
+    if (!name) fault(9)
+    return name
+  }
   function locate(e, clip) {
+    if (e.sheetExpr) e = {...e, sheet: sheetByKey(read(e.sheetExpr)), sheetExpr: null}
     if (e.sheetVar) {
       const sheet = frame.get(e.sheetVar).values[0]
       if (sheet == null) throw Error('Unsupported unset worksheet')
@@ -168,7 +185,7 @@ export function createEvaluator({run, frame, limits, depth, invoke}) {
     if (e.name === 'match') {
       if (area.h > 1 && area.w > 1) fault(1004)
       const at = area.all().findIndex(same)
-      if (at < 0) fault(1004)
+      if (at < 0) return miss(e)
       return num(at + 1)
     }
     if (e.name === 'vlookup') {
@@ -176,16 +193,18 @@ export function createEvaluator({run, frame, limits, depth, invoke}) {
       if (!Number.isInteger(column) || column < 1 || column > area.w) fault(1004)
       for (let row = 0; row < area.h; row++)
         if (same(area.get(row * area.w))) return area.get(row * area.w + column - 1)
-      fault(1004)
+      return miss(e)
     }
-    const values = area.all()
-    if (isText && (/^[<>=]/.test(key.value) || !Number.isNaN(Number(key.value)))) throw Error('Unsupported criteria')
-    if (!isText && values.some(v => typeof v.value === 'string' && Number(v.value) === key.value))
-      throw Error('Unsupported numeric text in criteria range')
-    const hits = values.map(same)
-    if (e.name === 'countif') return num(hits.filter(Boolean).length)
+    const conditions = [[area, key], ...e.more.map(([range, value]) => [load(range), read(value)])]
     const sum = e.sum ? load(e.sum) : area
-    if (sum.h !== area.h || sum.w !== area.w) throw Error('Unsupported SumIf shape')
+    if (conditions.some(([range]) => range.h !== area.h || range.w !== area.w) || sum.h !== area.h || sum.w !== area.w)
+      throw Error('Unsupported criteria shape')
+    const tests = conditions.map(([range, value]) => {
+      const values = range.all()
+      return values.map(criteria(value, values))
+    })
+    const hits = tests[0].map((_, k) => tests.every(column => column[k]))
+    if (e.name.startsWith('count')) return num(hits.filter(Boolean).length)
     return num(numbers(sum.all().filter((_, k) => hits[k])).reduce((a, b) => a + b, 0))
   }
   function table(name) {
@@ -223,6 +242,10 @@ export function createEvaluator({run, frame, limits, depth, invoke}) {
     for (let y = last + count; y >= row; y--)
       for (const x of columns) move(name, cells, address(y, x), y - count >= row ? address(y - count, x) : null)
   }
+  function miss(e) {
+    if (!e.soft) fault(1004)
+    return val('Error', 2042)
+  }
   function findCell(c) {
     const range = resolve(c.range, true)
     const name = range.sheet ?? book.active
@@ -257,15 +280,18 @@ export function createEvaluator({run, frame, limits, depth, invoke}) {
     const col = read(e.second).value
     if (!Number.isInteger(row) || !Number.isInteger(col) || row < 1 || col < 1 || row > data.h || col > data.w) fault(9)
     const at = (row - 1) * data.w + col - 1
-    if (value) data.cells[at] = value
+    if (value) data.cells[at] = cast(frame.get(e.name).kind, value)
     return data.cells[at]
   }
   function dumpRange(c) {
-    const data = frame.get(c.name).data
-    if (!data) throw Error('Unsupported array write')
+    const slot = frame.get(c.name)
+    const flat = {h: 1, w: slot.values.length, cells: slot.values}
+    if (c.transpose && slot.data) throw Error('Unsupported Transpose of a two-dimension array')
+    const data = c.transpose ? {h: flat.w, w: 1, cells: flat.cells} : (slot.data ?? flat)
     const range = resolve(c.dest)
-    if (range.shape !== data.h + 'x' + data.w) throw Error('Unsupported array and range shape')
-    range.refs.forEach((ref, k) => book.cell(range.sheet, ref, account({...data.cells[k]}), run.current))
+    const refs = range.refs ?? [range.ref]
+    if ((range.shape ?? '1x1') !== data.h + 'x' + data.w) throw Error('Unsupported array and range shape')
+    refs.forEach((ref, k) => book.cell(range.sheet, ref, account({...data.cells[k]}), run.current))
   }
   function sortRange(c) {
     const range = resolve(c.range)
@@ -324,6 +350,34 @@ export function createEvaluator({run, frame, limits, depth, invoke}) {
           book.cell(name, address(y, x), account({...next}), run.current)
       }
   }
+  function criteria(key, values) {
+    const written = typeof key.value === 'string' ? /^(<>|>=|<=|=|>|<)(.*)$/.exec(key.value) : null
+    const operator = written?.[1] ?? '='
+    const operand = written ? written[2] : key.value
+    if (typeof operand === 'string' && /[*?~]/.test(operand)) throw Error('Unsupported wildcard criteria')
+    const numeric = typeof operand === 'number' || (operand !== '' && !Number.isNaN(Number(operand)))
+    if (!written && typeof operand === 'string' && numeric) throw Error('Unsupported numeric text criteria')
+    if (numeric && values.some(v => typeof v.value === 'string' && Number(v.value) === Number(operand)))
+      throw Error('Unsupported numeric text in criteria range')
+    const equal = v => {
+      if (operand === '') return written ? v.type === 'Empty' : false
+      if (numeric) return typeof v.value === 'number' && v.value === Number(operand)
+      return typeof v.value === typeof operand && String(v.value).toLowerCase() === String(operand).toLowerCase()
+    }
+    if (operator === '=') return equal
+    if (operator === '<>') return v => !equal(v)
+    if (!numeric) throw Error('Unsupported text comparison criteria')
+    const limit = Number(operand)
+    return v =>
+      typeof v.value === 'number' &&
+      (operator === '>'
+        ? v.value > limit
+        : operator === '<'
+          ? v.value < limit
+          : operator === '>='
+            ? v.value >= limit
+            : v.value <= limit)
+  }
   function read(e) {
     if (e.op === 'isnothing') return val('Boolean', !frame.get(e.name).values[0])
     if (e.op === 'entry') return entryAccess(e)
@@ -331,10 +385,26 @@ export function createEvaluator({run, frame, limits, depth, invoke}) {
     if (e.op === 'dictcount') return num(table(e.name).size)
     if (e.op === 'lookup') return lookup(e)
     if (e.op === 'aggregate') {
-      const range = resolve(e.range, true),
-        values = (range.refs ?? [range.ref]).map(ref => book.cell(range.sheet, ref, undefined, run.current))
+      const values = e.parts.flatMap(part => {
+        if (!part.range) {
+          const value = read(part.value)
+          if (e.name !== 'counta' && typeof value.value !== 'number') throw Error('Unsupported argument to ' + e.name)
+          return [value]
+        }
+        const range = resolve(part.range, true)
+        return (range.refs ?? [range.ref]).map(ref => book.cell(range.sheet, ref, undefined, run.current))
+      })
       if (values.some(x => x.type === 'Error')) throw Error('Unsupported error value in ' + e.name)
       return num(aggregates[e.name](values))
+    }
+    if (e.op === 'rounding') {
+      const value = read(e.value).value
+      const digits = read(e.digits).value
+      if (typeof value !== 'number' || !Number.isInteger(digits) || digits < 0 || digits > 10)
+        throw Error('Unsupported argument to ' + e.name)
+      const factor = 10 ** digits
+      const step = e.name === 'round' ? Math.round : e.name === 'roundup' ? Math.ceil : Math.floor
+      return num((Math.sign(value) * step(Number((Math.abs(value) * factor).toPrecision(15)))) / factor || 0)
     }
     if (e.op === 'member') return member(e)
     if (e.op === 'prop') {
@@ -343,7 +413,8 @@ export function createEvaluator({run, frame, limits, depth, invoke}) {
       if (e.what === 'row') return num(y)
       if (e.what === 'column') return num(x)
       if (at.refs) throw Error('Unsupported block Address')
-      return str('$' + address(1, x).slice(0, -1) + '$' + y)
+      const [row, column] = e.absolute
+      return str((column ? '$' : '') + address(1, x).slice(0, -1) + (row ? '$' : '') + y)
     }
     if (e.op === 'printline') {
       let line = ''
@@ -364,7 +435,7 @@ export function createEvaluator({run, frame, limits, depth, invoke}) {
       if (!at || e.offset) throw Error('Unsupported range property')
       const [, c, n] = /([A-Z]+)(\d+)/.exec(at.ref)
       return e.what === 'address'
-        ? str('$' + c + '$' + n)
+        ? str((e.absolute[1] ? '$' : '') + c + (e.absolute[0] ? '$' : '') + n)
         : num(e.what === 'row' ? +n : [...c].reduce((a, x) => 26 * a + x.charCodeAt(0) - 64, 0))
     }
     if (e.op === 'sheetname') {
@@ -394,6 +465,19 @@ export function createEvaluator({run, frame, limits, depth, invoke}) {
     if (e.type) return e
     if (e.op === 'call') return call(e)
     if (e.op === 'err') return num(run.err)
+    if (e.op === 'errText') {
+      const custom = run.raised?.number === run.err ? run.raised.text : null
+      return str(custom ?? (run.err ? (descriptions[run.err] ?? 'Application-defined or object-defined error') : ''))
+    }
+    if (e.op === 'ask') {
+      const answer = run.answers.shift()
+      if (answer === undefined) throw Error('No answer left for ' + e.kind)
+      run.output.push(str(text(read(e.prompt)) + ' → ' + answer))
+      if (e.kind === 'inputbox') return str(answer)
+      const code = {ok: 1, cancel: 2, abort: 3, retry: 4, ignore: 5, yes: 6, no: 7}[answer.trim().toLowerCase()]
+      if (!code) throw Error('MsgBox answer must be OK, Cancel, Abort, Retry, Ignore, Yes or No')
+      return num(code)
+    }
     if (e.op === 'element') return element(e)
     if (e.op === 'extentOf') {
       const data = frame.get(e.name).data
@@ -462,6 +546,7 @@ export function createEvaluator({run, frame, limits, depth, invoke}) {
       const max = e.width === 'integer' ? 32768 : 2147483648
       if (n >= max || n < -max) fault(6)
     }
+    if ((e.op === '+' || e.op === '-') && (a.type === 'Date') !== (b.type === 'Date')) return val('Date', n)
     return num(n)
   }
   return {

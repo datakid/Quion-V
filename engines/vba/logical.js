@@ -21,6 +21,7 @@ export function logicalLines(p, m, rows, bad) {
     first ??= r
     joined.push(...r.t.slice(0, cont ? -1 : r.t.length).map(x => ({...x, line: r.line})))
     if (cont) continue
+    joined = joined.filter((x, j) => x.k !== '$' || joined[j - 1]?.col + joined[j - 1]?.text.length !== x.col)
     let part = [],
       n = 0
     for (const x of [...joined, null]) {

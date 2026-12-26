@@ -53,6 +53,9 @@ export function declarationsRules(context) {
           if (literal().toLowerCase() !== 'scripting.dictionary') bad(r, t[0])
           need(')')
           emit('newdict', {name: x.k})
+        } else if (slot.kind === 'sheet' && ['worksheets', 'sheets'].includes(peek()) && t[cursor.i + 2]?.k === 'add') {
+          cursor.i += 3
+          emit('addsheet', {name: x.k})
         } else if (slot.kind === 'range') {
           if (take('nothing')) return emit('setnothing', {name: x.k})
           if (!isCell()) bad(r, t[cursor.i])
@@ -133,6 +136,17 @@ export function declarationsRules(context) {
         if (take('to')) {
           lo = hi
           hi = expr()
+        }
+        if (take(',')) {
+          if (preserve || lo.value !== 1) bad(r, t[0])
+          const first = hi
+          const low = expr()
+          need('to')
+          const second = expr()
+          need(')')
+          if (low.value !== 1) bad(r, t[0])
+          slot.matrix = true
+          return emit('redim2', {name: x.k, first, second})
         }
         need(')')
         emit('redim', {name: x.k, lo, hi, preserve})

@@ -1,3 +1,4 @@
+import {str} from '../values.js'
 import {literalToken} from './actions.js'
 export function dataRules(context) {
   const {
@@ -40,6 +41,60 @@ export function dataRules(context) {
   }
   return [
     {
+      name: 'sheet-add-named',
+      when: () => ['worksheets', 'sheets'].includes(peek()) && t[cursor.i + 2]?.k === 'add',
+      run: () => {
+        cursor.i += 3
+        need('.')
+        need('name')
+        need('=')
+        emit('addsheet', {})
+        emit('rename', {value: expr()})
+      }
+    },
+    {
+      name: 'sheet-rename',
+      when: () => slots.get(peek())?.kind === 'sheet' && t[cursor.i + 2]?.k === 'name' && t[cursor.i + 3]?.k === '=',
+      run: () => {
+        const name = next().k
+        cursor.i += 3
+        emit('rename', {name, value: expr()})
+      }
+    },
+    {
+      name: 'array-function',
+      when: () => slots.get(peek())?.kind === 'variant' && t[cursor.i + 2]?.k === 'array' && t[cursor.i + 3]?.k === '(',
+      run: () => {
+        const name = next().k
+        need('=')
+        next()
+        need('(')
+        const items = []
+        if (!take(')')) {
+          do items.push(expr())
+          while (take(','))
+          need(')')
+        }
+        slots.get(name).array = true
+        emit('array', {name, items})
+      }
+    },
+    {
+      name: 'transpose-write',
+      when: () => isCell() && t.at(-4)?.k === 'transpose' && Boolean(slots.get(t.at(-2).k)?.array),
+      run: () => {
+        const dest = cell()
+        need('=')
+        if (take('application')) need('.')
+        if (take('worksheetfunction')) need('.')
+        need('transpose')
+        need('(')
+        const name = next().k
+        need(')')
+        emit('dump', {dest, name, transpose: true})
+      }
+    },
+    {
       name: 'range-load',
       when: () => loadsRange(),
       run: () => {
@@ -51,7 +106,8 @@ export function dataRules(context) {
     },
     {
       name: 'range-dump',
-      when: () => isCell() && t.at(-2)?.k === '=' && Boolean(slots.get(t.at(-1).k)?.matrix),
+      when: () =>
+        isCell() && t.at(-2)?.k === '=' && Boolean(slots.get(t.at(-1).k)?.matrix || slots.get(t.at(-1).k)?.array),
       run: () => {
         const dest = cell()
         need('=')
@@ -64,7 +120,7 @@ export function dataRules(context) {
       run: () => {
         need('.')
         need('print')
-        const items = [expr()],
+        const items = [peek() ? expr() : str('')],
           seps = []
         while (peek() === ';' || peek() === ',') {
           seps.push(next().k)

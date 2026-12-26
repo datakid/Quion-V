@@ -306,8 +306,11 @@ function sandbox() {
       'beforeend',
       btn('savetest', 'save', 'Save test') +
         btn('loadtest', 'flask-conical', 'Run test') +
-        '<input type="file" id="testfile" accept=".json" hidden><textarea id="inputs" class="cells" rows="3" spellcheck="false" aria-label="Input cells" placeholder="Input cells, one per line: A1=5 or Sheet1!B2=text"></textarea><input id="breakline" class="cells" aria-label="Pause at line" placeholder="Pause at lines, e.g. 12, Utilities:4">'
+        '<input type="file" id="testfile" accept=".json" hidden><textarea id="inputs" class="cells" rows="3" spellcheck="false" aria-label="Input cells" placeholder="Input cells, one per line: A1=5 or Sheet1!B2=text"></textarea><input id="breakline" class="cells" aria-label="Pause at line" placeholder="Pause at lines, e.g. 12, Utilities:4"><input id="answers" class="cells" aria-label="Dialog answers" placeholder="Answers for InputBox and MsgBox in order, separated by |">'
     )
+  function dialogAnswers() {
+    return $('answers').value ? $('answers').value.split('|') : []
+  }
   function breakpoints() {
     return $('breakline')
       .value.split(',')
@@ -389,6 +392,7 @@ function sandbox() {
       const result = await request('simulate', {
         modules: project.modules,
         id: entry,
+        answers: dialogAnswers(),
         snapshot: withInputs(book, $('inputs').value),
         breakAt: step ? null : breakpoints(),
         after: paused?.steps ?? -1,
@@ -432,6 +436,7 @@ function sandbox() {
     const d = a.defs[entry],
       name = project.modules[d.mi].name,
       test = await makeTest(project.modules, name, d.label, withInputs(book, $('inputs').value), last)
+    test.answers = dialogAnswers()
     save(new Blob([JSON.stringify(test, null, 2)], {type: 'application/json'}), name + '.' + d.label + '.test.json')
     notice('Test includes the input cell values')
   }
@@ -450,7 +455,14 @@ function sandbox() {
       if (!d) throw Error('No procedure ' + test.module + '.' + test.procedure + ' in this project')
       let outcome
       try {
-        outcome = {result: await request('simulate', {modules: project.modules, id: d.id, snapshot: test.book})}
+        outcome = {
+          result: await request('simulate', {
+            modules: project.modules,
+            id: d.id,
+            snapshot: test.book,
+            answers: test.answers ?? []
+          })
+        }
       } catch (e) {
         outcome = {error: String(e.message || e)}
       }

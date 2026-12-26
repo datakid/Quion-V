@@ -4,6 +4,17 @@ import {empty} from './workbook.js'
 import {val, num, str} from './values.js'
 import {functions, constants, aggregates} from './library.js'
 export function createParser({a, modules, p, r, t, slots, code, graph, bad, compile, cursor}) {
+  function widthOf(node) {
+    if (node.width) return node.width
+    const kind = node.op === 'local' && !node.field ? slots.get(node.name)?.kind : null
+    return kind === 'integer' || kind === 'long' ? kind : null
+  }
+  function widen(node) {
+    if (!['+', '-', '*'].includes(node.op)) return node
+    const widths = [widthOf(node.left), widthOf(node.right)]
+    if (widths[0] && widths[1]) node.width = widths.includes('long') ? 'long' : 'integer'
+    return node
+  }
   const peek = () => t[cursor.i]?.k,
     take = k => (peek() === k ? (cursor.i++, true) : false),
     need = k => {
@@ -275,13 +286,16 @@ export function createParser({a, modules, p, r, t, slots, code, graph, bad, comp
       if (args.length < min || args.length > max) bad(r, t[0])
       return {op: 'fn', name, args}
     }
-    if (take('-')) return {op: '-', left: num(0), right: expr(10)}
+    if (take('-')) return widen({op: '-', left: {...num(0), width: 'integer'}, right: expr(10)})
     if (take('not')) return {op: 'not', value: expr(3)}
     if (x.type === 'string') return str(literal())
     if (x.type === 'number') {
       cursor.i++
       if (!Number.isFinite(+x.k)) bad(r, x)
-      return num(+x.k)
+      const literalNode = num(+x.k)
+      if (/^\d+$/.test(x.k) && literalNode.value <= 2147483647)
+        literalNode.width = literalNode.value <= 32767 ? 'integer' : 'long'
+      return literalNode
     }
     if (take('true') || take('false')) return val('Boolean', x.k === 'true')
     if (take('null')) return val('Null', null)
@@ -433,7 +447,7 @@ export function createParser({a, modules, p, r, t, slots, code, graph, bad, comp
           '^': 11
         }[peek()] ?? 0
       if (prec < min) return left
-      left = {op: next().k, left, right: expr(prec + 1)}
+      left = widen({op: next().k, left, right: expr(prec + 1)})
     }
   }
   return {

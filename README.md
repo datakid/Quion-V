@@ -44,7 +44,7 @@ Entry is a parameterless standard-module Sub. Unsupported code is refused or sto
 
 Known differences from Excel:
 
-- Integer and Long overflow is raised on assignment, not inside an expression such as `200 * 200`.
+- Overflow inside an expression is raised for +, - and * on integer literals and typed Integer or Long values. Constants, function results and Variants promote instead.
 - Format handles four numeric masks with en-US separators.
 - End(xlUp) does not consider hidden rows, and formulas are not recalculated.
 - Font, fill, border, number format, size and alignment assignments, AutoFit and ClearFormats are skipped and listed. Select and Activate are refused.

@@ -327,6 +327,10 @@ export function createEvaluator({run, frame, limits, depth, invoke}) {
                   ? Math.trunc(x / y) || 0
                   : x / y
     if (!Number.isFinite(n)) fault(6)
+    if (e.width) {
+      const max = e.width === 'integer' ? 32768 : 2147483648
+      if (n >= max || n < -max) fault(6)
+    }
     return num(n)
   }
   return {local, sheetNamed, single, resolve, cell, call, set, member, table, keyOf, entryAccess, deleteRows, read}

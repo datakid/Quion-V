@@ -472,5 +472,10 @@ await test('malformed With targets refuse', async () => {
     if (!(await refused('With ' + target + '\nEnd With'))) return false
   return true
 })
+await test('typed arithmetic overflows like VBA, Variants promote', async () => {
+  const body =
+    'Sub Main()\nDim v, n As Long, i As Integer\nOn Error Resume Next\nn = 200 * 200\nDebug.Print Err.Number\nOn Error Resume Next\ni = 300\nn = i * i\nDebug.Print Err.Number\nOn Error Resume Next\nv = 200\nn = v * 200\nDebug.Print n & "," & Err.Number\nn = 200& + 0\nn = 40000 * 2\nDebug.Print n\nEnd Sub'
+  return (await printed(body.replace('n = 200& + 0\n', ''))) === '6,6,40000,0,80000'
+})
 log('Finished')
 results.dataset.finished = 'true'

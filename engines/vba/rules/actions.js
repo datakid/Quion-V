@@ -1,0 +1,135 @@
+export function literalToken(x) {
+  return (
+    /^\d/.test(x.k) ||
+    x.text.startsWith('"') ||
+    ['true', 'false', 'rgb', '(', ')', ',', '-', '+'].includes(x.k) ||
+    /^(vb|xl)[a-z]+$/.test(x.k)
+  )
+}
+export function actionsRules(context) {
+  const {t, r, cursor, host, slots, a, take, need, literal, bad, peek, cell, withs, emit, isCell, expr} = context
+  function formatting() {
+    if (![...host, 'columns', 'rows'].includes(t[0].k) && slots.get(t[0].k)?.kind !== 'range') return false
+    let depth = 0,
+      equals = -1,
+      property = false
+    for (const [j, x] of t.entries()) {
+      if (x.k === '(') depth++
+      else if (x.k === ')') depth--
+      else if (!depth && x.k === '=' && equals < 0) equals = j
+      else if (
+        !depth &&
+        x.k === '.' &&
+        equals < 0 &&
+        [
+          'font',
+          'interior',
+          'borders',
+          'numberformat',
+          'columnwidth',
+          'rowheight',
+          'horizontalalignment',
+          'verticalalignment',
+          'wraptext'
+        ].includes(t[j + 1]?.k)
+      )
+        property = true
+    }
+    const target = equals < 0 ? t : t.slice(0, equals)
+    if (target.some(x => ['sub', 'function'].includes(a.defs[x.def]?.kind))) return false
+    if (equals >= 0) return property && equals + 1 < t.length && t.slice(equals + 1).every(literalToken)
+    return t.at(-2)?.k === '.' && ['autofit', 'clearformats'].includes(t.at(-1).k)
+  }
+  const method = (() => {
+    let depth = 0
+    for (const [j, x] of t.entries()) {
+      if (x.k === '(') depth++
+      else if (x.k === ')') depth--
+      else if (!depth && x.k === '.' && ['copy', 'delete'].includes(t[j + 1]?.k)) return t[j + 1].k
+    }
+    return null
+  })()
+  function withTarget() {
+    const book = take('thisworkbook')
+    if (book) need('.')
+    let sheet = false
+    if (take('worksheets') || take('sheets')) {
+      need('(')
+      literal()
+      need(')')
+      sheet = true
+    } else if (book) bad(r, t[0])
+    else if (take('activesheet')) sheet = true
+    else if (slots.get(peek())?.kind === 'sheet') {
+      cursor.i++
+      sheet = true
+    }
+    if (!sheet || take('.')) {
+      if (peek() !== 'range' && peek() !== 'cells') bad(r, t[cursor.i] ?? t[0])
+      cell(true)
+      if (take('.') && !take('font') && !take('interior')) bad(r, t[cursor.i - 1])
+    }
+  }
+  return [
+    {
+      name: 'with',
+      when: () => t[0].k === 'with',
+      run: () => {
+        cursor.i = 1
+        withTarget()
+        if (cursor.i !== t.length) bad(r, t[cursor.i])
+        withs.push(t.slice(1))
+      }
+    },
+    {
+      name: 'formatting',
+      when: () => formatting(),
+      run: () => {
+        cursor.i = t.length
+        emit('skip', {})
+      }
+    },
+    {
+      name: 'range-copy',
+      when: () => method === 'copy',
+      run: () => {
+        if (!isCell()) bad(r, t[0])
+        const source = cell(true)
+        need('.')
+        need('copy')
+        if (take('destination')) {
+          need(':')
+          need('=')
+        }
+        if (!isCell()) bad(r, t[0])
+        emit('copy', {source, target: cell(true)})
+      }
+    },
+    {
+      name: 'row-delete',
+      when: () => method === 'delete',
+      run: () => {
+        const at = t.findIndex((x, j) => x.k === 'rows' && t[j + 1]?.k === '(')
+        if (at >= 0 && at <= 2) {
+          const sheetVar = at === 2 && slots.get(t[0].k)?.kind === 'sheet' ? t[0].k : undefined
+          if (at && !sheetVar) bad(r, t[0])
+          cursor.i = at + 1
+          need('(')
+          const row = expr()
+          need(')')
+          need('.')
+          need('delete')
+          emit('rowdelete', {sheetVar, row})
+        } else {
+          if (!isCell()) bad(r, t[0])
+          const range = cell(true)
+          need('.')
+          need('entirerow')
+          need('.')
+          need('delete')
+          emit('rowdelete', {range})
+        }
+      }
+    }
+  ]
+}

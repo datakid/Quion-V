@@ -54,6 +54,7 @@ export function declarationsRules(context) {
           need(')')
           emit('newdict', {name: x.k})
         } else if (slot.kind === 'range') {
+          if (take('nothing')) return emit('setnothing', {name: x.k})
           if (!isCell()) bad(r, t[cursor.i])
           emit('setrange', {name: x.k, range: cell(true)})
         } else emit('setsheet', {name: x.k, sheet: sheetSource()})

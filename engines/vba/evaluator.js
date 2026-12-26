@@ -103,7 +103,7 @@ export function createEvaluator({run, frame, limits, depth, invoke}) {
   const set = (c, item) => (frame.get(c.dest.name).values[0] = c.array ? cast('variant', item) : item)
   function member(e, v) {
     const at = frame.get(e.name).values[0]
-    if (!at) throw Error('Unsupported unset range')
+    if (!at) fault(91)
     return cell({...at, offset: e.offset}, v)
   }
   function lookup(e) {
@@ -184,6 +184,24 @@ export function createEvaluator({run, frame, limits, depth, invoke}) {
     for (let y = last + count; y >= row; y--)
       for (const x of columns) move(name, cells, address(y, x), y - count >= row ? address(y - count, x) : null)
   }
+  function findCell(c) {
+    const range = resolve(c.range)
+    const name = range.sheet ?? book.active
+    const refs = range.refs ?? [range.ref]
+    const [height, width] = range.shape?.split('x').map(Number) ?? [1, 1]
+    if (height > 1 && width > 1) throw Error('Unsupported Find in a two-dimension range')
+    if (refs.some(ref => book.sheets.get(name)?.get(ref)?.formula != null)) throw Error('Unsupported Find in formulas')
+    const fold = value => (c.matchCase ? value : value.toLowerCase())
+    const what = fold(text(read(c.what)))
+    if (!what || /[*?~]/.test(what)) throw Error('Unsupported Find text')
+    const order = [...refs.slice(1), refs[0]]
+    const hit = order.find(ref => {
+      const value = account({...book.cell(name, ref, undefined, run.current)})
+      if (value.type === 'Empty') return false
+      return c.part ? fold(text(value)).includes(what) : fold(text(value)) === what
+    })
+    frame.get(c.name).values[0] = hit ? {sheet: name, ref: hit} : null
+  }
   function sortRange(c) {
     const range = resolve(c.range)
     const key = resolve(c.key)
@@ -242,6 +260,7 @@ export function createEvaluator({run, frame, limits, depth, invoke}) {
       }
   }
   function read(e) {
+    if (e.op === 'isnothing') return val('Boolean', !frame.get(e.name).values[0])
     if (e.op === 'entry') return entryAccess(e)
     if (e.op === 'exists') return val('Boolean', table(e.name).has(keyOf(read(e.key))))
     if (e.op === 'dictcount') return num(table(e.name).size)
@@ -384,6 +403,7 @@ export function createEvaluator({run, frame, limits, depth, invoke}) {
     entryAccess,
     deleteRows,
     sortRange,
+    findCell,
     read
   }
 }

@@ -348,6 +348,11 @@ export function createParser({a, modules, p, r, t, slots, code, graph, bad, comp
       cursor.i += lead + 3
       return num(axis === 'rows' ? 1048576 : 16384)
     }
+    if (slots.get(peek())?.kind === 'range' && t[cursor.i + 1]?.k === 'is' && t[cursor.i + 2]?.k === 'nothing') {
+      const name = peek()
+      cursor.i += 3
+      return {op: 'isnothing', name}
+    }
     if (isDict()) return entry()
     if (isCell()) return cell()
     if (isMember()) return member()

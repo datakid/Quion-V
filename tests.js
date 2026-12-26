@@ -489,5 +489,9 @@ await test('Sort with header and row insert', async () =>
   (await printed(
     'Sub Main()\nRange("A1:Z50").ClearContents\nRange("A1") = "n"\nRange("A2") = 2\nRange("A3") = "b"\nRange("A4") = 1\nRange("A1:A5").Sort Key1:=Range("A1"), Order1:=xlAscending, Header:=xlYes\nRows(2).Insert\nDebug.Print Range("A1") & Range("A2") & Range("A3") & Range("A4") & Range("A5")\nEnd Sub'
   )) === 'n12b')
+await test('Find returns a range or Nothing', async () =>
+  (await printed(
+    'Sub Main()\nDim f As Range\nRange("H1") = "Ann"\nRange("H2") = "Bob"\nSet f = Range("H1:H3").Find("bob", LookAt:=xlWhole)\nIf Not f Is Nothing Then Debug.Print f.Row\nSet f = Range("H1:H3").Find(What:="zed", LookAt:=xlPart)\nDebug.Print f Is Nothing\nEnd Sub'
+  )) === '2,true')
 log('Finished')
 results.dataset.finished = 'true'

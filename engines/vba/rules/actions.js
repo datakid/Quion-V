@@ -7,7 +7,7 @@ export function literalToken(x) {
   )
 }
 export function actionsRules(context) {
-  const {t, r, cursor, host, slots, a, take, need, literal, bad, peek, cell, withs, emit, isCell, expr} = context
+  const {next, t, r, cursor, host, slots, a, take, need, literal, bad, peek, cell, withs, emit, isCell, expr} = context
   function formatting() {
     if (![...host, 'columns', 'rows'].includes(t[0].k) && slots.get(t[0].k)?.kind !== 'range') return false
     let depth = 0,
@@ -45,7 +45,8 @@ export function actionsRules(context) {
     for (const [j, x] of t.entries()) {
       if (x.k === '(') depth++
       else if (x.k === ')') depth--
-      else if (!depth && x.k === '.' && ['copy', 'delete', 'insert', 'sort'].includes(t[j + 1]?.k)) return t[j + 1].k
+      else if (!depth && x.k === '.' && ['copy', 'delete', 'insert', 'sort', 'find'].includes(t[j + 1]?.k))
+        return t[j + 1].k
     }
     return null
   })()
@@ -103,6 +104,37 @@ export function actionsRules(context) {
         }
         if (!isCell()) bad(r, t[0])
         emit('copy', {source, target: cell(true)})
+      }
+    },
+    {
+      name: 'range-find',
+      when: () => method === 'find',
+      run: () => {
+        if (!take('set')) bad(r, t[0])
+        const target = next()
+        const slot = slots.get(target?.k)
+        if (slot?.kind !== 'range' || slot.id !== target.def) bad(r, t[0])
+        need('=')
+        if (!isCell()) bad(r, t[0])
+        const range = cell(true)
+        need('.')
+        need('find')
+        need('(')
+        if (peek() === 'what' && t[cursor.i + 1]?.k === ':') cursor.i += 3
+        const options = {name: target.k, range, what: expr()}
+        while (take(',')) {
+          const option = t[cursor.i++]?.k
+          need(':')
+          need('=')
+          if (option === 'lookat' && ['xlwhole', 'xlpart'].includes(peek())) options.part = t[cursor.i++].k === 'xlpart'
+          else if (option === 'lookin' && peek() === 'xlvalues') cursor.i++
+          else if (option === 'matchcase' && ['true', 'false'].includes(peek()))
+            options.matchCase = t[cursor.i++].k === 'true'
+          else bad(r, t[cursor.i - 1])
+        }
+        need(')')
+        if (options.part === undefined) bad(r, t[0])
+        emit('find', options)
       }
     },
     {

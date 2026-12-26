@@ -306,8 +306,14 @@ function sandbox() {
       'beforeend',
       btn('savetest', 'save', 'Save test') +
         btn('loadtest', 'flask-conical', 'Run test') +
-        '<input type="file" id="testfile" accept=".json" hidden><textarea id="inputs" class="cells" rows="3" spellcheck="false" aria-label="Input cells" placeholder="Input cells, one per line: A1=5 or Sheet1!B2=text"></textarea>'
+        '<input type="file" id="testfile" accept=".json" hidden><textarea id="inputs" class="cells" rows="3" spellcheck="false" aria-label="Input cells" placeholder="Input cells, one per line: A1=5 or Sheet1!B2=text"></textarea><input id="breakline" class="cells" aria-label="Pause at line" placeholder="Pause at line, e.g. 12 or Utilities:4">'
     )
+  function breakpoint() {
+    const match = /^(?:(.+):)?(\d+)$/.exec($('breakline').value.trim())
+    if (!match) return null
+    const mi = match[1] ? project.modules.findIndex(x => x.name === match[1].trim()) : a.defs[entry].mi
+    return {mi, line: +match[2]}
+  }
   let ticket = 0,
     last = null
   const where = message => {
@@ -380,6 +386,7 @@ function sandbox() {
         modules: project.modules,
         id: entry,
         snapshot: withInputs(book, $('inputs').value),
+        breakAt: step ? null : breakpoint(),
         pauseAt: step ? (paused?.steps ?? -1) + 1 : null
       })
       if (active !== ticket || !target.isConnected) return

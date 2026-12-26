@@ -38,6 +38,10 @@ try {
   const [download] = await Promise.all([page.waitForEvent('download'), page.click('#savetest:not([disabled])')])
   await page.setInputFiles('#testfile', await download.path())
   await page.waitForSelector('#result h2:has-text("Test Passed")')
+  await page.fill('#breakline', '18')
+  await page.click('#simulate')
+  await page.waitForSelector('#result >> text=Paused before line 18')
+  await page.fill('#breakline', '')
   await page.click('#open')
   await page.waitForSelector('.filepick')
   const native = await page.evaluate(

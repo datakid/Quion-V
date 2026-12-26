@@ -29,7 +29,7 @@ Work on this branch, not main. VBA only, no M or DAX. No code comments. No nativ
 
 Next, in order, without stopping between items:
 
-1. Add Range.Find with explicit LookAt and fixed-input date functions. Refuse anything whose Excel behavior cannot be matched.
+1. Add fixed-input date functions. Refuse anything whose Excel behavior cannot be matched.
 2. Add watches and breakpoints.
 3. Compare against native Excel once the owner supplies macros and their outputs.
 

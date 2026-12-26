@@ -18,11 +18,16 @@ export function createOperations({run, frame, limits, code, flow, evaluator}) {
     keyOf,
     entryAccess,
     sortRange,
+    findCell,
     deleteRows,
     read
   } = evaluator
   const operations = {
     sort: sortRange,
+    find: findCell,
+    setnothing(c) {
+      frame.get(c.name).values[0] = null
+    },
     dim() {},
     exit(c) {
       {

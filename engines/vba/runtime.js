@@ -67,7 +67,7 @@ function paused(run, c, procedure, frame) {
     output: run.output
   }
 }
-export function simulate({modules, id, snapshot, pauseAt}) {
+export function simulate({modules, id, snapshot, pauseAt, breakAt}) {
   const root = compile(modules, id)
   const run = createRun(snapshot)
   function invoke({p, code, slots}, bound, depth) {
@@ -80,7 +80,8 @@ export function simulate({modules, id, snapshot, pauseAt}) {
     while (flow.pc < code.length) {
       const c = code[flow.pc]
       run.current = c.span
-      if (run.steps === pauseAt) throw {pause: paused(run, c, p, frame)}
+      const atBreak = breakAt && c.span.mi === breakAt.mi && c.span.line === breakAt.line
+      if (run.steps === pauseAt || atBreak) throw {pause: paused(run, c, p, frame)}
       try {
         if (++run.steps > 100000) throw Error('Step budget')
         if (execute(c) === 'exit') break

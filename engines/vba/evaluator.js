@@ -30,10 +30,46 @@ export function createEvaluator({run, frame, limits, depth, invoke}) {
     if (refs.length > 1) throw Error('Unsupported multi-cell Range variable')
     return {sheet: range.sheet ?? book.active, ref: refs[0] ?? address(read(range.row).value, read(range.col).value)}
   }
-  function resolve(e) {
-    if (!(e.row || e.end || e.offset || e.resize || e.dyn || e.sheetVar)) return e
-    const found = locate(e)
-    if (!(found.row || found.end || found.offset || found.resize)) return found
+  function region(name, ref) {
+    const cells = book.sheets.get(name)
+    if (!cells) fault(9)
+    const filled = [...cells].filter(([, v]) => v.type !== 'Empty' || v.formula != null).map(([key]) => split(key))
+    let [top, left] = split(ref)
+    let bottom = top
+    let right = left
+    for (let grown = true; grown; ) {
+      grown = false
+      for (const [y, x] of filled) {
+        if (y < top - 1 || y > bottom + 1 || x < left - 1 || x > right + 1) continue
+        if (y >= top && y <= bottom && x >= left && x <= right) continue
+        top = Math.min(top, y)
+        bottom = Math.max(bottom, y)
+        left = Math.min(left, x)
+        right = Math.max(right, x)
+        grown = true
+      }
+    }
+    return block(address(top, left) + ':' + address(bottom, right))
+  }
+  function columns(name, text) {
+    const cells = book.sheets.get(name)
+    if (!cells) fault(9)
+    const [from, to] = text
+      .toUpperCase()
+      .split(':')
+      .map(c => columnOf(str(c)))
+    let last = 1
+    for (const [key, v] of cells) {
+      const [y, x] = split(key)
+      if ((v.type !== 'Empty' || v.formula != null) && x >= Math.min(from, to) && x <= Math.max(from, to))
+        last = Math.max(last, y)
+    }
+    return block(address(1, from) + ':' + address(last, to))
+  }
+  function resolve(e, clip) {
+    if (!(e.row || e.end || e.region || e.offset || e.resize || e.dyn || e.sheetVar)) return e
+    const found = locate(e, clip)
+    if (!(found.row || found.end || found.region || found.offset || found.resize)) return found
     let ref = found.ref ?? address(read(found.row).value, columnOf(read(found.col)))
     if (found.end) ref = jump(book, found.sheet ?? book.active, ref, found.end)
     let [top, left] = split(ref)
@@ -43,7 +79,7 @@ export function createEvaluator({run, frame, limits, depth, invoke}) {
       left += across
     }
     ref = address(top, left)
-    let box = {ref}
+    let box = found.region ? region(found.sheet ?? book.active, ref) : {ref}
     if (found.resize) {
       const [h, w] = found.resize.map(x => read(x).value)
       if (!Number.isInteger(h) || !Number.isInteger(w) || h < 1 || w < 1) fault(5)
@@ -54,6 +90,7 @@ export function createEvaluator({run, frame, limits, depth, invoke}) {
       row: null,
       col: null,
       end: null,
+      region: null,
       offset: null,
       resize: null,
       refs: undefined,
@@ -61,7 +98,7 @@ export function createEvaluator({run, frame, limits, depth, invoke}) {
       ...box
     }
   }
-  function locate(e) {
+  function locate(e, clip) {
     if (e.sheetVar) {
       const sheet = frame.get(e.sheetVar).values[0]
       if (sheet == null) throw Error('Unsupported unset worksheet')
@@ -71,7 +108,9 @@ export function createEvaluator({run, frame, limits, depth, invoke}) {
     const corner = x => address(read(x[0]).value, columnOf(read(x[1]))),
       v = e.dyn.op === 'corners' ? str(corner(e.dyn.from) + ':' + corner(e.dyn.to)) : read(e.dyn)
     if (v.type !== 'String') throw Error('Unsupported Range address')
-    const found = block(v.value)
+    const whole = /^[a-z]{1,3}:[a-z]{1,3}$/i.test(v.value)
+    if (whole && !clip) throw Error('Unsupported whole-column use')
+    const found = whole ? columns(e.sheet ?? book.active, v.value) : block(v.value)
     if (found.refs && e.offset) throw Error('Unsupported block Offset')
     return {...e, dyn: null, ...found}
   }
@@ -108,7 +147,7 @@ export function createEvaluator({run, frame, limits, depth, invoke}) {
   }
   function lookup(e) {
     const load = source => {
-      const found = resolve(source),
+      const found = resolve(source, true),
         [h, w] = found.shape?.split('x').map(Number) ?? [1, 1],
         refs = found.refs ?? [found.ref]
       return {
@@ -185,7 +224,7 @@ export function createEvaluator({run, frame, limits, depth, invoke}) {
       for (const x of columns) move(name, cells, address(y, x), y - count >= row ? address(y - count, x) : null)
   }
   function findCell(c) {
-    const range = resolve(c.range)
+    const range = resolve(c.range, true)
     const name = range.sheet ?? book.active
     const refs = range.refs ?? [range.ref]
     const [height, width] = range.shape?.split('x').map(Number) ?? [1, 1]
@@ -266,7 +305,7 @@ export function createEvaluator({run, frame, limits, depth, invoke}) {
     if (e.op === 'dictcount') return num(table(e.name).size)
     if (e.op === 'lookup') return lookup(e)
     if (e.op === 'aggregate') {
-      const range = resolve(e.range),
+      const range = resolve(e.range, true),
         values = (range.refs ?? [range.ref]).map(ref => book.cell(range.sheet, ref, undefined, run.current))
       if (values.some(x => x.type === 'Error')) throw Error('Unsupported error value in ' + e.name)
       return num(aggregates[e.name](values))

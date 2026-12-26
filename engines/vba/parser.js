@@ -199,7 +199,7 @@ export function createParser({a, modules, p, r, t, slots, code, graph, bad, comp
       if (!dyn) {
         const arg = t[cursor.i],
           e = expr()
-        if (e.type === 'String') {
+        if (e.type === 'String' && !/^[a-z]{1,3}:[a-z]{1,3}$/i.test(e.value)) {
           try {
             ;({ref, refs, shape} = block(e.value))
           } catch {
@@ -223,6 +223,11 @@ export function createParser({a, modules, p, r, t, slots, code, graph, bad, comp
       if (!['xlup', 'xldown', 'xltoleft', 'xltoright'].includes(end)) bad(r, t[0])
       need(')')
     }
+    let region
+    if (peek() === '.' && t[cursor.i + 1]?.k === 'currentregion') {
+      cursor.i += 2
+      region = true
+    }
     const offset = shift()
     if (peek() === '.' && t[cursor.i + 1]?.k === 'resize') {
       cursor.i += 2
@@ -233,9 +238,10 @@ export function createParser({a, modules, p, r, t, slots, code, graph, bad, comp
       need(')')
       resize = [h, w]
     }
-    const moved = end || offset || resize
+    const moved = end || region || offset || resize
+    if (region && (offset || resize)) bad(r, t[0])
     if (moved && refs) bad(r, t[0])
-    const node = {sheet, sheetVar, row, col, ref, dyn, end, offset, resize, refs, shape}
+    const node = {sheet, sheetVar, row, col, ref, dyn, end, region, offset, resize, refs, shape}
     if (bare) {
       if (!ref && !dyn && !row) bad(r, t[0])
       return {...node, refs: dyn || moved || !ref ? null : (refs ?? [ref])}
@@ -257,7 +263,7 @@ export function createParser({a, modules, p, r, t, slots, code, graph, bad, comp
       clear = dotted && take('clearcontents')
     if (dotted && !clear && !take('value2')) need('value')
     if (refs) cursor.multi++
-    return {op: 'cell', end, resize, sheet, sheetVar, row, col, ref, refs, shape, clear, offset, dyn}
+    return {op: 'cell', end, region, resize, sheet, sheetVar, row, col, ref, refs, shape, clear, offset, dyn}
   }
   const isCell = () =>
     ['worksheets', 'sheets', 'activesheet', 'thisworkbook', 'range', 'cells'].includes(peek()) ||

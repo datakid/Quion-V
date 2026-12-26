@@ -493,5 +493,16 @@ await test('Find returns a range or Nothing', async () =>
   (await printed(
     'Sub Main()\nDim f As Range\nRange("H1") = "Ann"\nRange("H2") = "Bob"\nSet f = Range("H1:H3").Find("bob", LookAt:=xlWhole)\nIf Not f Is Nothing Then Debug.Print f.Row\nSet f = Range("H1:H3").Find(What:="zed", LookAt:=xlPart)\nDebug.Print f Is Nothing\nEnd Sub'
   )) === '2,true')
+await test('CurrentRegion and whole columns in functions', async () =>
+  (await printed(
+    'Sub Main()\nRange("H1:I3") = 2\nDebug.Print Range("H1").CurrentRegion.Rows.Count & Range("H2").CurrentRegion.Columns.Count\nDebug.Print WorksheetFunction.Sum(Range("H:I")) & WorksheetFunction.CountA(Range("H:H"))\nEnd Sub'
+  )) === '32,123')
+await test('whole columns outside functions refuse at run time', async () => {
+  try {
+    await printed('Sub Main()\nRange("H:H") = 1\nEnd Sub')
+  } catch (e) {
+    return String(e).includes('whole-column')
+  }
+})
 log('Finished')
 results.dataset.finished = 'true'

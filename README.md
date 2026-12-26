@@ -38,7 +38,7 @@ Entry is a parameterless standard-module Sub. Unsupported code is refused or sto
 - Procedures: Sub and Function, scalar ByRef/ByVal, array, Worksheet and single-cell Range parameters, module-qualified calls, Optional with literal defaults, recursion to 64 frames.
 - Flow: If, Select Case, For/Step, For Each, Do, While, Exit, GoTo, On Error, Resume, With.
 - Data: scalars, one-dimension arrays with ReDim, Collection, in-memory Scripting.Dictionary, data-only classes, user-defined Type with scalar fields, local, static and module variables, constants and Enum.
-- Workbook: Range, Cells, Offset, Resize, sheet and range variables, block fill, copy and clear, Range.Copy without formulas, Find on one row or column (explicit LookAt), pause at a line, row delete and insert and Range.Sort (Key1, Order1, explicit Header) on data without formulas, input cells, End in four directions, column letters, Row, Column, Address, counts.
+- Workbook: Range, Cells, Offset, Resize, sheet and range variables, block fill, copy and clear, Range.Copy without formulas, Find on one row or column (explicit LookAt), pause at one or more lines, row delete and insert and Range.Sort (Key1, Order1, explicit Header) on data without formulas, input cells, End in four directions, CurrentRegion, whole columns inside WorksheetFunction and Find, column letters, Row, Column, Address, counts.
 - Functions: text (Len, Mid, InStr, Replace, Split, Join, Like, Format, Val and others, multi-item Debug.Print), numeric conversion and rounding, WorksheetFunction Sum, Min, Max, Count, CountA, Average, CountIf, SumIf (plain equality), Match and VLookup (exact).
 - Budgets: 8 s timeout, 100,000 instructions, 8192 declaration units, 16 MiB estimated values.
 

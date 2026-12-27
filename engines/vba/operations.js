@@ -219,7 +219,7 @@ export function createOperations({run, frame, limits, code, flow, evaluator}) {
         if (refs) {
           const all = value.refs ? value.refs.map(ref => account(cell({...value, ref, refs: null}))) : null,
             one = all ? null : account(read(value))
-          refs.forEach((ref, k) => cell({...dest, ref, refs: null}, all ? all[k] : account({...one})))
+          refs.forEach((ref, k) => cell({...dest, ref, refs: null, anchor: refs[0]}, all ? all[k] : account({...one})))
         } else {
           const v = account(read(value))
           ;(({cell, member, entry: entryAccess, element})[dest.op] ?? local)(dest, v)

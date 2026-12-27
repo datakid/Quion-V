@@ -314,7 +314,7 @@ export function createParser({a, modules, p, r, t, slots, code, graph, bad, comp
       if (!ref && !dyn && !row && !selected) bad(r, t[0])
       return {...node, refs: selected || dyn || moved || !ref ? null : (refs ?? [ref])}
     }
-    if (peek() === '.' && ['row', 'column', 'address'].includes(t[cursor.i + 1]?.k)) {
+    if (peek() === '.' && ['row', 'column', 'address', 'hasformula'].includes(t[cursor.i + 1]?.k)) {
       cursor.i++
       const what = next().k
       return {op: 'prop', what, range: node, absolute: addressFlags(what)}
@@ -330,10 +330,12 @@ export function createParser({a, modules, p, r, t, slots, code, graph, bad, comp
     }
     const dotted = take('.'),
       clear = dotted && (take('clearcontents') || take('clear'))
-    if (dotted && !clear && !take('value2')) need('value')
+    const formula = dotted && !clear && take('formula')
+    if (dotted && !clear && !formula && !take('value2')) need('value')
     if (refs) cursor.multi++
     return {
       op: 'cell',
+      formula,
       selected,
       end,
       region,
@@ -367,7 +369,9 @@ export function createParser({a, modules, p, r, t, slots, code, graph, bad, comp
       'resize',
       'currentregion',
       'font',
-      'interior'
+      'interior',
+      'formula',
+      'hasformula'
     ]
     return (
       !following || following === ')' || following === ',' || (following === '.' && uses.includes(t[cursor.i + 2]?.k))

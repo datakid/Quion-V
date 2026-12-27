@@ -583,5 +583,20 @@ await test('ThisWorkbook sheets, named arguments, UsedRange, ranking and formats
   (await printed(
     'Sub Main()\nDim ws As Worksheet\nCells.ClearContents\nRange("B2:B4").Value = 4\nRange("B3").Value = 9\nFor Each ws In ThisWorkbook.Worksheets\nDebug.Print ws.UsedRange.Rows.Count & ws.UsedRange.Row & ThisWorkbook.Worksheets.Count\nNext\nShow b:="y", a:="x"\nDebug.Print WorksheetFunction.Large(Range("B2:B4"), 1) & WorksheetFunction.Small(Range("B2:B4"), 1) & WorksheetFunction.Median(Range("B2:B4")) & Format(0.256, "0.0%")\nEnd Sub\nSub Show(a As String, b As String)\nDebug.Print a & b\nEnd Sub'
   )) === '321,xy,94425.6%')
+await test('Formula is stored, filled relatively and never recalculated', async () => {
+  const result = await run(
+    await source(
+      'Sub Main()\nRange("H1:H3").Formula = "=F1*$G$1+SUM(F1:G1)"\nDebug.Print Range("H3").Formula\nDebug.Print Range("H2").HasFormula\nEnd Sub'
+    )
+  )
+  return result.output.map(x => x.value).join() === '=F3*$G$1+SUM(F3:G3),true'
+})
+await test('reading an uncomputed formula stops the run', async () => {
+  try {
+    await printed('Sub Main()\nRange("H1").Formula = "=1+1"\nDebug.Print Range("H1").Value\nEnd Sub')
+  } catch (e) {
+    return String(e).includes('No formula cache')
+  }
+})
 log('Finished')
 results.dataset.finished = 'true'

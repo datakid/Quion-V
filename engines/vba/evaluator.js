@@ -1,3 +1,4 @@
+import {shiftFormula} from './formulas.js'
 import {dateFunctions} from './dates.js'
 import {empty, address} from './workbook.js'
 import {val, fault, cast, bank, compare, like, number, num, str, text} from './values.js'
@@ -178,9 +179,20 @@ export function createEvaluator({run, frame, limits, depth, invoke}) {
     if (v.value === '') return empty
     return /^-?\d{1,15}$/.test(v.value) ? num(Number(v.value)) : v
   }
+  function formulaCell(e, v) {
+    const stored = book.sheets.get(e.sheet ?? book.active)?.get(e.ref)
+    if (v === undefined)
+      return str(stored?.formula != null ? '=' + stored.formula : stored && stored.type !== 'Empty' ? text(stored) : '')
+    if (v.type !== 'String' || !v.value.startsWith('=')) return book.cell(e.sheet, e.ref, entered(v), run.current)
+    const [row, column] = split(e.ref)
+    const [top, left] = split(e.anchor ?? e.ref)
+    const formula = shiftFormula(v.value.slice(1), row - top, column - left)
+    return book.cell(e.sheet, e.ref, {type: 'Uncached', value: null, formula}, run.current)
+  }
   function cell(e, v) {
     e = resolve(e)
     if (e.refs) throw Error('Unsupported multi-cell value')
+    if (e.formula) return formulaCell(e, v)
     return book.cell(e.sheet, e.ref, entered(v), run.current)
   }
   function call({u, args}) {
@@ -467,6 +479,10 @@ export function createEvaluator({run, frame, limits, depth, invoke}) {
     if (e.op === 'prop') {
       const at = resolve(e.range),
         [y, x] = split(at.ref)
+      if (e.what === 'hasformula') {
+        if (at.refs) throw Error('Unsupported block HasFormula')
+        return val('Boolean', book.sheets.get(at.sheet ?? book.active)?.get(at.ref)?.formula != null)
+      }
       if (e.what === 'row') return num(y)
       if (e.what === 'column') return num(x)
       if (at.refs) throw Error('Unsupported block Address')

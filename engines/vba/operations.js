@@ -273,7 +273,15 @@ export function createOperations({run, frame, limits, code, flow, evaluator}) {
             : values.slice()
         } else {
           const range = resolve(c.range)
-          items = (range.refs ?? [range.ref]).map(ref => ({sheet: range.sheet, ref}))
+          const refs = range.refs ?? [range.ref]
+          const [height, width] = range.shape?.split('x').map(Number) ?? [1, 1]
+          items = c.rows
+            ? Array.from({length: height}, (_, row) => ({
+                sheet: range.sheet,
+                ref: refs[row * width],
+                block: width > 1 ? refs[row * width] + ':' + refs[row * width + width - 1] : undefined
+              }))
+            : refs.map(ref => ({sheet: range.sheet, ref}))
         }
         limits[flow.pc] = {k: 0, items}
         if (items.length) set(c, items[0])

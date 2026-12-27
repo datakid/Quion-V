@@ -7,8 +7,11 @@ export function literalToken(x) {
   )
 }
 export function actionsRules(context) {
-  const {next, t, r, cursor, host, slots, a, take, need, literal, bad, peek, cell, withs, emit, isCell, expr} = context
+  const {code, next, t, r, cursor, host, slots, a, take, need, literal, bad, peek, cell, withs, emit, isCell, expr} =
+    context
   function formatting() {
+    if (t.length === 3 && ['thisworkbook', 'activeworkbook'].includes(t[0].k) && t[1].k === '.' && t[2].k === 'save')
+      return true
     if (![...host, 'columns', 'rows'].includes(t[0].k) && slots.get(t[0].k)?.kind !== 'range') return false
     let depth = 0,
       equals = -1,
@@ -65,15 +68,24 @@ export function actionsRules(context) {
       sheet = true
     } else if (book) bad(r, t[0])
     else if (take('activesheet')) sheet = true
-    else if (['sheet', 'range'].includes(slots.get(peek())?.kind)) {
+    else if (slots.get(peek())?.kind === 'sheet') {
       cursor.i++
       sheet = true
     }
-    if (!sheet || take('.')) {
-      if (peek() !== 'range' && peek() !== 'cells') bad(r, t[cursor.i] ?? t[0])
-      cell(true)
-      if (take('.') && !take('font') && !take('interior')) bad(r, t[cursor.i - 1])
+    if (sheet && !peek()) return t.slice(1)
+    cursor.i = 1
+    if (!isCell()) bad(r, t[1] ?? t[0])
+    const range = cell(true)
+    let tail = []
+    if (peek() === '.') {
+      if (!['font', 'interior'].includes(t[cursor.i + 1]?.k)) bad(r, t[cursor.i])
+      tail = t.slice(cursor.i)
+      cursor.i = t.length
     }
+    const name = '__with' + code.length
+    slots.set(name, {kind: 'range', lo: 0, values: [null]})
+    emit('setrange', {name, range})
+    return [{...t[1], k: name, text: name, type: 'id', def: undefined}, ...tail]
   }
   return [
     {
@@ -81,9 +93,9 @@ export function actionsRules(context) {
       when: () => t[0].k === 'with',
       run: () => {
         cursor.i = 1
-        withTarget()
+        const target = withTarget()
         if (cursor.i !== t.length) bad(r, t[cursor.i])
-        withs.push(t.slice(1))
+        withs.push(target)
       }
     },
     {

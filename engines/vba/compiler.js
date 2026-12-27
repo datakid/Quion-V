@@ -200,11 +200,7 @@ export function compile(modules, id, a = analyze(modules), graph = new Map()) {
       if (t.length === 1 && t[0].k === 'doevents') continue
       if (t[0].k === 'with') {
         const prefix = t.slice(1)
-        if (
-          (!host.includes(prefix[0]?.k) && !['sheet', 'range'].includes(slots.get(prefix[0]?.k)?.kind)) ||
-          prefix.some(z => z.type === 'id' && !host.includes(z.k) && !['sheet', 'range'].includes(slots.get(z.k)?.kind))
-        )
-          bad(r, t[0])
+        if (!host.includes(prefix[0]?.k) && !['sheet', 'range'].includes(slots.get(prefix[0]?.k)?.kind)) bad(r, t[0])
       }
       if (t[0].k === 'end' && t[1]?.k === 'with' && t.length === 2) {
         if (!withs.pop()) bad(r, t[0])

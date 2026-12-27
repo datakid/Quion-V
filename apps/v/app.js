@@ -435,7 +435,7 @@ function sandbox() {
         if (lines.length)
           target.insertAdjacentHTML(
             'afterbegin',
-            `<p>Formatting skipped, cell values unaffected · lines ${lines.join(', ')}</p>`
+            `<p>Skipped (formatting or save, no effect on cell values) · lines ${lines.join(', ')}</p>`
           )
       }
     }

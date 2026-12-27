@@ -353,7 +353,9 @@ export function createParser({a, modules, p, r, t, slots, code, graph, bad, comp
       'clearcontents',
       'clear',
       'resize',
-      'currentregion'
+      'currentregion',
+      'font',
+      'interior'
     ]
     return (
       !following || following === ')' || following === ',' || (following === '.' && uses.includes(t[cursor.i + 2]?.k))

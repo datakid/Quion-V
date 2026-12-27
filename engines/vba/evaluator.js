@@ -82,6 +82,7 @@ export function createEvaluator({run, frame, limits, depth, invoke}) {
     return block(address(1, from) + ':' + address(last, to))
   }
   function resolve(e, clip) {
+    if (e.op === 'member') return e
     if (!(e.row || e.end || e.region || e.offset || e.resize || e.dyn || e.sheetVar || e.sheetExpr || e.selected))
       return e
     const found = locate(e, clip)

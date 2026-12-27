@@ -308,7 +308,7 @@ await test('InStr and Replace', async () =>
   (await printed(
     'Sub Main()\nDebug.Print InStr("banana", "na") & InStr(4, "banana", "na") & Replace("a-b-c", "-", "+")\nEnd Sub'
   )) === '35a+b+c')
-await test('With on a variable target refuses', async () => await refused('Dim i As Long\nWith Cells(i, 1)\nEnd With'))
+await test('With on an unknown target refuses', async () => await refused('With SomethingElse\\nEnd With'))
 await test('module Const, constants and implicit Value', async () =>
   (
     await run(
@@ -575,5 +575,9 @@ await test('block Offset, Choose, Switch, TypeName, InStrRev and Erase', async (
   (await printed(
     'Sub Main()\nDim a(2) As Long, n As Long\na(0) = 5\nErase a\nRange("H1:H2").Offset(0, 1).Value = 3\nDebug.Print WorksheetFunction.Sum(Range("H1:H2").Offset(0, 1)) & Choose(2, "a", "b") & Switch(False, "x", True, "y") & TypeName(n) & InStrRev("a.b.c", ".") & Sgn(-4) & a(0)\nEnd Sub'
   )) === '6byLong4-10')
+await test('With on computed targets, For Each over Rows and Save', async () =>
+  (await printed(
+    'Sub Main()\nDim i As Long, s As Long\nDim r As Range\nFor i = 1 To 2\nWith Cells(i, 8)\n.Value = i\n.Offset(0, 1).Value = .Value * 10\n.Font.Bold = True\nEnd With\nNext\nFor Each r In Range("H1:I2").Rows\ns = s + r.Cells(1, 1).Value + r.Cells(1, 2).Value + r.Row\nNext\nThisWorkbook.Save\nDebug.Print s\nEnd Sub'
+  )) === '36')
 log('Finished')
 results.dataset.finished = 'true'

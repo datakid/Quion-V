@@ -15,8 +15,13 @@ export function flowRules(context) {
         if (slot?.kind === 'sheet' && ['worksheets', 'sheets'].includes(peek()) && cursor.i + 1 === t.length) {
           cursor.i++
           source = {all: true}
-        } else if (slot?.kind === 'range' && isCell()) source = {range: cell(true)}
-        else if (slots.get(peek())?.kind === 'dict' && t[cursor.i + 2]?.k === 'keys') {
+        } else if (slot?.kind === 'range' && isCell()) {
+          source = {range: cell(true)}
+          if (take('.')) {
+            need('rows')
+            source.rows = true
+          }
+        } else if (slots.get(peek())?.kind === 'dict' && t[cursor.i + 2]?.k === 'keys') {
           if (slot?.kind !== 'variant' || slot.array) bad(r, t[0])
           source = {dict: next().k}
           cursor.i += 2

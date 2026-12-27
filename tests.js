@@ -579,5 +579,9 @@ await test('With on computed targets, For Each over Rows and Save', async () =>
   (await printed(
     'Sub Main()\nDim i As Long, s As Long\nDim r As Range\nFor i = 1 To 2\nWith Cells(i, 8)\n.Value = i\n.Offset(0, 1).Value = .Value * 10\n.Font.Bold = True\nEnd With\nNext\nFor Each r In Range("H1:I2").Rows\ns = s + r.Cells(1, 1).Value + r.Cells(1, 2).Value + r.Row\nNext\nThisWorkbook.Save\nDebug.Print s\nEnd Sub'
   )) === '36')
+await test('ThisWorkbook sheets, named arguments, UsedRange, ranking and formats', async () =>
+  (await printed(
+    'Sub Main()\nDim ws As Worksheet\nCells.ClearContents\nRange("B2:B4").Value = 4\nRange("B3").Value = 9\nFor Each ws In ThisWorkbook.Worksheets\nDebug.Print ws.UsedRange.Rows.Count & ws.UsedRange.Row & ThisWorkbook.Worksheets.Count\nNext\nShow b:="y", a:="x"\nDebug.Print WorksheetFunction.Large(Range("B2:B4"), 1) & WorksheetFunction.Small(Range("B2:B4"), 1) & WorksheetFunction.Median(Range("B2:B4")) & Format(0.256, "0.0%")\nEnd Sub\nSub Show(a As String, b As String)\nDebug.Print a & b\nEnd Sub'
+  )) === '321,xy,94425.6%')
 log('Finished')
 results.dataset.finished = 'true'

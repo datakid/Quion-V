@@ -67,11 +67,24 @@ export const constants = {
   vbinformation: 64
 }
 export const numbers = v => v.filter(x => typeof x.value === 'number').map(x => x.value)
+const ranked = (values, direction) => {
+  const k = values.at(-1).value
+  const n = numbers(values.slice(0, -1)).sort((a, b) => (a - b) * direction)
+  if (!Number.isInteger(k) || k < 1 || k > n.length) fault(1004)
+  return n[k - 1]
+}
 export const aggregates = {
   sum: v => numbers(v).reduce((a, b) => a + b, 0),
   min: v => (numbers(v).length ? Math.min(...numbers(v)) : 0),
   max: v => (numbers(v).length ? Math.max(...numbers(v)) : 0),
   count: v => numbers(v).length,
+  large: v => ranked(v, -1),
+  small: v => ranked(v, 1),
+  median: v => {
+    const n = numbers(v).sort((a, b) => a - b)
+    if (!n.length) throw Error('Unsupported Median of no numbers')
+    return (n[(n.length - 1) >> 1] + n[n.length >> 1]) / 2
+  },
   average: v => {
     const n = numbers(v)
     if (!n.length) throw Error('Unsupported Average of no numbers')
@@ -178,12 +191,13 @@ export function apply(account, name, [v, ...rest]) {
     return num(a < b ? -1 : a > b ? 1 : 0)
   }
   if (name === 'format') {
-    const digits = {0: 0, '0.00': 2, '#,##0': 0, '#,##0.00': 2},
+    const digits = {0: 0, '0.0': 1, '0.00': 2, '#,##0': 0, '#,##0.0': 1, '#,##0.00': 2, '0%': 0, '0.0%': 1, '0.00%': 2},
       mask = rest[0].value
     if (typeof v.value !== 'number' || !Object.hasOwn(digits, mask)) throw Error('Unsupported Format')
     return account(
       str(
         new Intl.NumberFormat('en-US', {
+          style: mask.endsWith('%') ? 'percent' : 'decimal',
           minimumFractionDigits: digits[mask],
           maximumFractionDigits: digits[mask],
           useGrouping: mask.startsWith('#')

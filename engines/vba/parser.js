@@ -62,20 +62,30 @@ export function createParser({a, modules, p, r, t, slots, code, graph, bad, comp
   function call(d, bare) {
     const u = compile(modules, d.id, a, graph),
       args = []
+    let positional = 0,
+      sawNamed = false
     const one = () => {
+      const named = t[cursor.i + 1]?.k === ':' && t[cursor.i + 2]?.k === '='
+      if (!named && sawNamed) bad(r, t[cursor.i])
+      const index = named ? u.params.findIndex(x => x.name === peek()) : positional++
+      if (named) {
+        sawNamed = true
+        cursor.i += 3
+      }
       const forced = peek() === '(',
-        param = u.params[args.length]
-      if (!param) bad(r, t[cursor.i])
+        param = u.params[index]
+      if (!param || args[index]) bad(r, t[cursor.i])
+      const place = value => (args[index] = value)
       if (param.kind === 'sheet' || param.kind === 'range') {
         if (slots.get(peek())?.kind === param.kind && (!t[cursor.i + 1] || [',', ')'].includes(t[cursor.i + 1].k))) {
-          args.push({...param, object: next().k, ref: param.byRef && !forced})
+          place({...param, object: next().k, ref: param.byRef && !forced})
           return
         }
         if (forced) bad(r, t[0])
-        if (param.kind === 'sheet') args.push({...param, sheetName: sheetSource()})
+        if (param.kind === 'sheet') place({...param, sheetName: sheetSource()})
         else {
           if (!isCell()) bad(r, t[cursor.i])
-          args.push({...param, range: cell(true)})
+          place({...param, range: cell(true)})
         }
         return
       }
@@ -83,13 +93,13 @@ export function createParser({a, modules, p, r, t, slots, code, graph, bad, comp
         const x = next(),
           s = slots.get(x?.k)
         if (forced || !s?.array || s.kind !== param.kind) bad(r, t[0])
-        args.push({...param, array: x.k, name: param.name})
+        place({...param, array: x.k, name: param.name})
         return
       }
       const e = expr(),
         ref = param.byRef && !forced && e.op === 'local' && !slots.get(e.name).const
       if (ref && (e.field || slots.get(e.name).kind !== param.kind)) bad(r, t[cursor.i - 1])
-      args.push({e, ref, ...param})
+      place({e, ref, ...param})
     }
     if (bare) {
       if (peek())
@@ -101,9 +111,11 @@ export function createParser({a, modules, p, r, t, slots, code, graph, bad, comp
         while (take(','))
         need(')')
       }
-    while (args.length < u.params.length && u.params[args.length].fallback)
-      args.push({...u.params[args.length], e: u.params[args.length].fallback, ref: false})
-    if (args.length !== u.params.length) bad(r, t[0])
+    u.params.forEach((param, index) => {
+      if (args[index]) return
+      if (!param.fallback) bad(r, t[0])
+      args[index] = {...param, e: param.fallback, ref: false}
+    })
     return {op: 'call', u, args}
   }
   const shift = () => {
@@ -218,7 +230,7 @@ export function createParser({a, modules, p, r, t, slots, code, graph, bad, comp
         inner = [down, across].map(at => ({op: '-', left: at, right: num(1)}))
       }
     }
-    if (peek() === 'selection' || peek() === 'activecell') selected = next().k
+    if (peek() === 'selection' || peek() === 'activecell' || peek() === 'usedrange') selected = next().k
     if (selected) {
       dyn = null
     } else if (take('range')) {
@@ -372,6 +384,7 @@ export function createParser({a, modules, p, r, t, slots, code, graph, bad, comp
       'range',
       'cells',
       'selection',
+      'usedrange',
       'activecell'
     ].includes(peek()) ||
     slots.get(peek())?.kind === 'sheet'

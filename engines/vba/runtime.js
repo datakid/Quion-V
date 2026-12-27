@@ -32,6 +32,7 @@ function createRun(snapshot) {
     book: new VirtualBook(snapshot),
     output: [],
     skipped: [],
+    approximated: [],
     globals: new Map(),
     added: new Set(),
     steps: 0,
@@ -102,6 +103,6 @@ export function simulate({modules, id, snapshot, pauseAt, breakAt, after = -1, a
     if (error.pause) return error.pause
     throw error
   }
-  const {skipped, steps, output, err, book} = run
-  return {status: 'Complete', skipped, steps, output, err, diff: book.diff(), history: book.history}
+  const {approximated, skipped, steps, output, err, book} = run
+  return {status: 'Complete', approximated, skipped, steps, output, err, diff: book.diff(), history: book.history}
 }

@@ -22,6 +22,11 @@ export function logicalLines(p, m, rows, bad) {
     joined.push(...r.t.slice(0, cont ? -1 : r.t.length).map(x => ({...x, line: r.line})))
     if (cont) continue
     joined = joined.filter((x, j) => x.k !== '$' || joined[j - 1]?.col + joined[j - 1]?.text.length !== x.col)
+    const owner = k =>
+      ['thisworkbook', 'activeworkbook'].includes(joined[k]?.k) &&
+      joined[k + 1]?.k === '.' &&
+      ['worksheets', 'sheets', 'activesheet'].includes(joined[k + 2]?.k)
+    joined = joined.filter((_, j) => !owner(j) && !owner(j - 1))
     let part = [],
       n = 0
     for (const x of [...joined, null]) {

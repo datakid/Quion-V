@@ -432,6 +432,12 @@ function sandbox() {
       if (active === ticket && target.isConnected) {
         busy(false)
         const lines = [...new Set(last?.result?.skipped?.map(x => x.line))]
+        const used = [...new Set(last?.result?.approximated?.map(x => x.line))]
+        if (used.length)
+          target.insertAdjacentHTML(
+            'afterbegin',
+            `<p>UsedRange was estimated from filled cells; Excel also counts formatted ones · lines ${used.join(', ')}</p>`
+          )
         if (lines.length)
           target.insertAdjacentHTML(
             'afterbegin',

@@ -129,6 +129,21 @@ export function createEvaluator({run, frame, limits, depth, invoke}) {
       const whole = at.block ?? at.ref
       e = {...e, selected: null, sheet: at.sheet, dyn: str(use === 'first' ? whole.split(':')[0] : whole)}
     }
+    if (e.selected === 'usedrange') {
+      const sheet = e.sheetVar
+        ? frame.get(e.sheetVar).values[0]
+        : e.sheetExpr
+          ? sheetByKey(read(e.sheetExpr))
+          : (e.sheet ?? book.active)
+      const cells = book.sheets.get(sheet)
+      if (!cells) fault(9)
+      const filled = [...cells].filter(([, v]) => v.type !== 'Empty' || v.formula != null).map(([key]) => split(key))
+      const rows = filled.length ? filled.map(([y]) => y) : [1]
+      const cols = filled.length ? filled.map(([, x]) => x) : [1]
+      run.approximated.push(run.current)
+      const used = address(Math.min(...rows), Math.min(...cols)) + ':' + address(Math.max(...rows), Math.max(...cols))
+      e = {...e, selected: null, sheetVar: null, sheetExpr: null, sheet, dyn: str(used)}
+    }
     if (e.selected) {
       const selection = run.selection
       if (!selection) throw Error('Unsupported ' + e.selected + ' before any Select')

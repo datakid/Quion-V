@@ -1,0 +1,68 @@
+const letters = column =>
+  (column > 26 ? letters(Math.floor((column - 1) / 26)) : '') + String.fromCharCode(65 + ((column - 1) % 26))
+const position = ref => {
+  const [, column, row] = /^([A-Z]+)(\d+)$/.exec(ref)
+  return [Number(row), [...column].reduce((n, c) => 26 * n + c.charCodeAt(0) - 64, 0)]
+}
+const element = (tag, text, className) => {
+  const node = document.createElement(tag)
+  if (text !== undefined) node.textContent = text
+  if (className) node.className = className
+  return node
+}
+const shown = cell => {
+  if (cell.formula != null) return '=' + cell.formula
+  if (typeof cell.value === 'boolean') return cell.value ? 'True' : 'False'
+  return String(cell.value ?? '')
+}
+export function drawGrid(host, book, changes = []) {
+  if (!host) return
+  const sheets = new Map([...book.sheets].map(([name, cells]) => [name, new Map(cells)]))
+  const changed = new Set()
+  for (const {name, ref, after} of changes) {
+    if (!sheets.has(name)) sheets.set(name, new Map())
+    sheets.get(name).set(ref, after)
+    changed.add(name + '!' + ref)
+  }
+  const tabs = element('div', undefined, 'gridTabs')
+  const frame = element('div', undefined, 'gridFrame')
+  const note = element('p')
+  const select = name => {
+    for (const tab of tabs.children) tab.setAttribute('aria-pressed', String(tab.textContent === name))
+    const cells = sheets.get(name) ?? new Map()
+    const used = [...cells.keys()].map(position)
+    const lastRow = used.reduce((most, [row]) => Math.max(most, row), 8)
+    const lastColumn = used.reduce((most, [, column]) => Math.max(most, column), 6)
+    const rows = Math.min(lastRow, 100)
+    const columns = Math.min(lastColumn, 26)
+    const table = element('table', undefined, 'grid')
+    const header = table.createTHead().insertRow()
+    header.append(element('th'))
+    for (let column = 1; column <= columns; column++) header.append(element('th', letters(column)))
+    const body = table.createTBody()
+    for (let row = 1; row <= rows; row++) {
+      const line = body.insertRow()
+      line.append(element('th', String(row)))
+      for (let column = 1; column <= columns; column++) {
+        const ref = letters(column) + row
+        const cell = cells.get(ref)
+        const node = element('td', cell ? shown(cell) : '')
+        node.dir = 'auto'
+        if (typeof cell?.value === 'number') node.className = 'number'
+        if (changed.has(name + '!' + ref)) node.classList.add('hit')
+        if (cell && cell.type !== 'Empty') node.title = ref + ' · ' + cell.type
+        line.append(node)
+      }
+    }
+    frame.replaceChildren(table)
+    note.textContent = lastRow > rows || lastColumn > columns ? 'Showing the first 100 rows and 26 columns.' : ''
+  }
+  for (const name of sheets.keys()) {
+    const tab = element('button', name)
+    tab.type = 'button'
+    tab.onclick = () => select(name)
+    tabs.append(tab)
+  }
+  host.replaceChildren(tabs, frame, note)
+  select(changes[0]?.name ?? book.active)
+}

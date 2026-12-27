@@ -35,6 +35,7 @@ try {
   await page.waitForSelector('#code .codeLine')
   await page.click('[data-page="Sandbox"]')
   await page.click('#simulate')
+  await page.waitForSelector('#grid td.hit')
   const [download] = await Promise.all([page.waitForEvent('download'), page.click('#savetest:not([disabled])')])
   await page.setInputFiles('#testfile', await download.path())
   await page.waitForSelector('#result h2:has-text("Test Passed")')

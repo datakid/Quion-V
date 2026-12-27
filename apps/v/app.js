@@ -4,6 +4,7 @@ import {zipFiles} from '../../packages/kit-io/index.js'
 import {sample} from './sample.js'
 import {blank} from '../../engines/vba/workbook.js'
 import {snapshot} from './snapshot.js'
+import {drawGrid} from './grid.js'
 import {hash, observe, makeTest, readTest, mismatches, withInputs} from '../../engines/vba/bench.js'
 import {rename, lex} from '../../engines/vba/analyze.js'
 const $ = id => document.getElementById(id),
@@ -282,24 +283,9 @@ function analysis() {
 function sandbox() {
   tools.innerHTML = `<div class="title">${icon('box')}Virtual workbook</div>`
   const book = project.book
-  view.innerHTML = `<div class="panel"><p>${project.path ? 'Workbook procedures are inspection-only.' : project.sample ? 'Synthetic fixture.' : 'Standalone source · blank virtual workbook.'} Explicit simulation only. No host access or recalculation. Every run starts with a fresh copy.</p><div class="line2"><select id="entry" aria-label="Procedure">${a.procs.map(d => `<option value="${d.id}" ${entry === d.id ? 'selected' : ''}>${esc(project.modules[d.mi].name + '.' + d.label)}</option>`).join('')}</select>${btn('check', 'list-checks', 'Preflight')}<button class="primary" id="simulate">${icon('play')}Simulate</button>${btn('step', 'step-forward', 'Step')}${btn('stop', 'square', 'Stop')}</div><div id="result" aria-live="polite"></div><h2>Snapshot${project.snapshotWarning ? ' unavailable' : ' · ' + esc(book.active) + ' (active)'}</h2><p>${esc(project.snapshotWarning || 'Sparse addresses · absent coordinates are blank. First 100 stored cells per sheet.')}</p><pre>${
-    project.snapshotWarning
-      ? ''
-      : esc(
-          [...book.sheets]
-            .map(
-              ([s, c]) =>
-                s +
-                '\n' +
-                [...c]
-                  .slice(0, 100)
-                  .map(([k, v]) => k + ' ' + JSON.stringify(v))
-                  .join('\n')
-            )
-            .join('\n')
-        )
-  }</pre></div>`
+  view.innerHTML = `<div class="panel"><p>${project.path ? 'Workbook procedures are inspection-only.' : project.sample ? 'Synthetic fixture.' : 'Standalone source · blank virtual workbook.'} Explicit simulation only. No host access or recalculation. Every run starts with a fresh copy.</p><div class="line2"><select id="entry" aria-label="Procedure">${a.procs.map(d => `<option value="${d.id}" ${entry === d.id ? 'selected' : ''}>${esc(project.modules[d.mi].name + '.' + d.label)}</option>`).join('')}</select>${btn('check', 'list-checks', 'Preflight')}<button class="primary" id="simulate">${icon('play')}Simulate</button>${btn('step', 'step-forward', 'Step')}${btn('stop', 'square', 'Stop')}</div><div id="result" aria-live="polite"></div><h2>Snapshot${project.snapshotWarning ? ' unavailable' : ' · ' + esc(book.active) + ' (active)'}</h2><p>${esc(project.snapshotWarning || 'Sparse addresses · absent coordinates are blank. First 100 stored cells per sheet.')}</p><div id="grid"></div></div>`
   enhance(view)
+  if (!project.snapshotWarning) drawGrid($('grid'), book)
   view
     .querySelector('.line2')
     .insertAdjacentHTML(
@@ -407,6 +393,7 @@ function sandbox() {
         pauseAt: step ? (paused?.steps ?? -1) + 1 : null
       })
       if (active !== ticket || !target.isConnected) return
+      if (!project.snapshotWarning) drawGrid($('grid'), withInputs(book, $('inputs').value), result.diff)
       paused = result.status === 'Paused' ? result : null
       last = paused ? null : {result}
       const summary = paused

@@ -567,5 +567,13 @@ await test('Collection items and text entered into cells', async () =>
   (await printed(
     'Sub Main()\nDim col As New Collection\nDim v\nDim s As String\ncol.Add "a"\ncol.Add "b"\ncol.Add "c"\ncol.Remove 2\nFor Each v In col\ns = s & v\nNext\nRange("H1").Value = "007"\nRange("H2").Value = ""\nDebug.Print s & col(2) & col.Item(1) & col.Count & "," & Range("H1").Value + 1 & IsEmpty(Range("H2"))\nEnd Sub'
   )) === 'acca2,8True')
+await test('preflight lists every unsupported statement', async () => {
+  const report = await check(await source('Sub Main()\nUnknownOne\nDebug.Print 1\nUnknownTwo\nEnd Sub'))
+  return report.refusals.length === 2 && report.refusals[1].includes('UnknownTwo')
+})
+await test('block Offset, Choose, Switch, TypeName, InStrRev and Erase', async () =>
+  (await printed(
+    'Sub Main()\nDim a(2) As Long, n As Long\na(0) = 5\nErase a\nRange("H1:H2").Offset(0, 1).Value = 3\nDebug.Print WorksheetFunction.Sum(Range("H1:H2").Offset(0, 1)) & Choose(2, "a", "b") & Switch(False, "x", True, "y") & TypeName(n) & InStrRev("a.b.c", ".") & Sgn(-4) & a(0)\nEnd Sub'
+  )) === '6byLong4-10')
 log('Finished')
 results.dataset.finished = 'true'

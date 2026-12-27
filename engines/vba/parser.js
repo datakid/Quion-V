@@ -290,7 +290,11 @@ export function createParser({a, modules, p, r, t, slots, code, graph, bad, comp
     }
     const moved = end || region || offset || resize
     if (region && (offset || resize)) bad(r, t[0])
-    if (moved && refs) bad(r, t[0])
+    if (refs && (end || region)) bad(r, t[0])
+    if (refs && (offset || resize)) {
+      dyn = str(refs[0] + ':' + refs.at(-1))
+      ref = refs = shape = undefined
+    }
     if (peek() === '.' && t[cursor.i + 1]?.k === 'cells' && t[cursor.i + 2]?.k !== '(' && t[cursor.i + 2]?.k !== '.')
       cursor.i += 2
     const node = {selected, sheet, sheetVar, sheetExpr, row, col, ref, dyn, end, region, offset, resize, refs, shape}

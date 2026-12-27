@@ -354,7 +354,14 @@ function sandbox() {
       const report = await request('preflight', {modules: project.modules, id: entry})
       if (active !== ticket || !target.isConnected) return
       target.innerHTML =
-        `<h2>Preflight · ${report.refusal ? 'Refused' : 'Accepted'}</h2><p>${esc(report.entry)} · No statements executed.</p><p>${esc(report.refusal || 'Accepted by the subset compiler. Runtime values and limits still apply.')}</p>${where(report.refusal)}<h3>Member candidates · ${report.members.length}</h3><p>Selected procedure only. Signature hints are not binding guarantees.</p>` +
+        `<h2>Preflight · ${report.refusal ? 'Refused' : 'Accepted'}</h2><p>${esc(report.entry)} · No statements executed.</p><p>${esc(report.refusal || 'Accepted by the subset compiler. Runtime values and limits still apply.')}</p>${where(report.refusal)}${(
+          report.refusals ?? []
+        )
+          .slice(1)
+          .map(x => `<p>${esc(x)}</p>${where(x)}`)
+          .join(
+            ''
+          )}<h3>Member candidates · ${report.members.length}</h3><p>Selected procedure only. Signature hints are not binding guarantees.</p>` +
         report.members
           .slice(0, 150)
           .map(x => link(x, x.label + ' · ' + x.signature + ' · ' + x.source))

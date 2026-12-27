@@ -147,7 +147,14 @@ export function createEvaluator({run, frame, limits, depth, invoke}) {
     const whole = /^[a-z]{1,3}:[a-z]{1,3}$/i.test(v.value)
     if (whole && !clip) throw Error('Unsupported whole-column use')
     const found = whole ? columns(e.sheet ?? book.active, v.value) : block(v.value)
-    if (found.refs && e.offset) throw Error('Unsupported block Offset')
+    if (found.refs && e.offset) {
+      const [down, across] = e.offset.map(x => read(x).value)
+      const moved = at => {
+        const [y, x] = split(at)
+        return address(y + down, x + across)
+      }
+      return {...e, dyn: null, offset: null, ...block(moved(found.refs[0]) + ':' + moved(found.refs.at(-1)))}
+    }
     return {...e, dyn: null, ...found}
   }
   function entered(v) {

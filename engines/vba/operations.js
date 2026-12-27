@@ -235,6 +235,11 @@ export function createOperations({run, frame, limits, code, flow, evaluator}) {
     removeitem(c) {
       frame.get(c.dest.name).values.splice(position({name: c.dest.name, position: c.position}), 1)
     },
+    erase(c) {
+      const slot = frame.get(c.name)
+      slot.data = null
+      slot.values = slot.dynamic ? [] : slot.values.map(() => defaults.get(slot.kind))
+    },
     add(c) {
       frame.get(c.dest.name).values.push(account(read(c.value)))
     },

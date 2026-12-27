@@ -123,6 +123,14 @@ export function declarationsRules(context) {
       }
     },
     {
+      name: 'erase',
+      when: () => peek() === 'erase' && slots.get(t[cursor.i + 1]?.k)?.array,
+      run: () => {
+        cursor.i++
+        emit('erase', {name: next().k})
+      }
+    },
+    {
       name: 'redim',
       when: () => take('redim'),
       run: () => {

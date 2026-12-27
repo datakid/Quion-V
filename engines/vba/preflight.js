@@ -17,11 +17,15 @@ export function preflight({modules, id}) {
   ])
   let refusal = null
   const units = new Map()
+  units.problems = []
+  units.followOns = []
   try {
     compile(modules, id, a, units)
   } catch (e) {
-    refusal = e.message
+    units.problems.push(e.message)
   }
+  const refusals = [...new Set(units.problems.length ? units.problems : units.followOns)].slice(0, 30)
+  refusal = refusals[0] ?? null
   const members = []
   for (const d of units.size ? [...units.values()].map(u => u.p) : [p])
     for (const r of a.rows[d.mi].slice(d.line + 1, d.end ?? d.line + 1)) {
@@ -51,5 +55,5 @@ export function preflight({modules, id}) {
         })
       })
     }
-  return {entry: modules[p.mi].name + '.' + p.label, members, refusal}
+  return {entry: modules[p.mi].name + '.' + p.label, members, refusal, refusals}
 }

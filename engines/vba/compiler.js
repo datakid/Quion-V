@@ -151,104 +151,110 @@ export function compile(modules, id, a = analyze(modules), graph = new Map()) {
   addModuleScope({a, p, rows, statements, slots, bad})
   const labels = new Map()
   for (const r of statements) {
-    if (r.t[0].k === 'label') {
-      if (stack.length || labels.has(r.t[0].name)) bad(r, r.t[0])
-      labels.set(r.t[0].name, code.length)
-      continue
-    }
-    const t = r.t.flatMap((x, j) => {
-      const y = r.t[j - 1]
-      return x.k === '.' && (!y || y.line !== x.line || y.col + y.text.length < x.col || y.k === '(')
-        ? [...(withs.at(-1) ?? bad(r, x)).map(z => ({...z, col: x.col, line: x.line})), x]
-        : [x]
-    })
-    const cursor = {i: 0, multi: 0}
-    const {
-      isMatrix,
-      element,
-      peek,
-      proc,
-      qualified,
-      sheetSource,
-      call,
-      isDict,
-      entry,
-      isMember,
-      member,
-      location,
-      cell,
-      isCell,
-      expr,
-      take,
-      need,
-      next,
-      literal,
-      emit
-    } = createParser({a, modules, p, r, t, slots, code, graph, bad, compile, cursor})
-    if (
-      t[0].k === 'application' &&
-      t[1]?.k === '.' &&
-      ['screenupdating', 'enableevents', 'displayalerts', 'calculation', 'statusbar', 'cutcopymode'].includes(
-        t[2]?.k
-      ) &&
-      t[3]?.k === '=' &&
-      t.length === 5 &&
-      (['true', 'false'].includes(t[4].k) || /^xl[a-z]+$/.test(t[4].k) || t[4].text.startsWith('"'))
-    )
-      continue
-    if (t.length === 1 && t[0].k === 'doevents') continue
-    if (t[0].k === 'with') {
-      const prefix = t.slice(1)
+    try {
+      if (r.t[0].k === 'label') {
+        if (stack.length || labels.has(r.t[0].name)) bad(r, r.t[0])
+        labels.set(r.t[0].name, code.length)
+        continue
+      }
+      const t = r.t.flatMap((x, j) => {
+        const y = r.t[j - 1]
+        return x.k === '.' && (!y || y.line !== x.line || y.col + y.text.length < x.col || y.k === '(')
+          ? [...(withs.at(-1) ?? bad(r, x)).map(z => ({...z, col: x.col, line: x.line})), x]
+          : [x]
+      })
+      const cursor = {i: 0, multi: 0}
+      const {
+        isMatrix,
+        element,
+        peek,
+        proc,
+        qualified,
+        sheetSource,
+        call,
+        isDict,
+        entry,
+        isMember,
+        member,
+        location,
+        cell,
+        isCell,
+        expr,
+        take,
+        need,
+        next,
+        literal,
+        emit
+      } = createParser({a, modules, p, r, t, slots, code, graph, bad, compile, cursor})
       if (
-        (!host.includes(prefix[0]?.k) && !['sheet', 'range'].includes(slots.get(prefix[0]?.k)?.kind)) ||
-        prefix.some(z => z.type === 'id' && !host.includes(z.k) && !['sheet', 'range'].includes(slots.get(z.k)?.kind))
+        t[0].k === 'application' &&
+        t[1]?.k === '.' &&
+        ['screenupdating', 'enableevents', 'displayalerts', 'calculation', 'statusbar', 'cutcopymode'].includes(
+          t[2]?.k
+        ) &&
+        t[3]?.k === '=' &&
+        t.length === 5 &&
+        (['true', 'false'].includes(t[4].k) || /^xl[a-z]+$/.test(t[4].k) || t[4].text.startsWith('"'))
       )
-        bad(r, t[0])
+        continue
+      if (t.length === 1 && t[0].k === 'doevents') continue
+      if (t[0].k === 'with') {
+        const prefix = t.slice(1)
+        if (
+          (!host.includes(prefix[0]?.k) && !['sheet', 'range'].includes(slots.get(prefix[0]?.k)?.kind)) ||
+          prefix.some(z => z.type === 'id' && !host.includes(z.k) && !['sheet', 'range'].includes(slots.get(z.k)?.kind))
+        )
+          bad(r, t[0])
+      }
+      if (t[0].k === 'end' && t[1]?.k === 'with' && t.length === 2) {
+        if (!withs.pop()) bad(r, t[0])
+        continue
+      }
+      const rules = statementRules({
+        isMatrix,
+        element,
+        userType,
+        t,
+        r,
+        cursor,
+        host,
+        slots,
+        a,
+        take,
+        need,
+        literal,
+        bad,
+        peek,
+        cell,
+        withs,
+        emit,
+        isCell,
+        expr,
+        next,
+        stack,
+        code,
+        sheetSource,
+        qualified,
+        call,
+        isDict,
+        proc,
+        p,
+        fieldsFor,
+        budget,
+        entry,
+        isMember,
+        member,
+        location
+      })
+      rules.find(rule => rule.when()).run()
+      if (cursor.i !== t.length) bad(r, t[cursor.i])
+      if (stack.at(-1)?.loop === 'select' && !stack.at(-1).seen && t[0].k !== 'select') bad(r, t[0])
+      if (cursor.multi && !['assign', 'clear', 'load', 'dump'].includes(code.at(-1)?.op)) bad(r, t[0])
+    } catch (error) {
+      if (!graph.problems) throw error
+      const followOn = ['end', 'next', 'loop', 'else', 'elseif', 'case', 'wend'].includes(r.t[0].k)
+      ;(followOn ? graph.followOns : graph.problems).push(error.message)
     }
-    if (t[0].k === 'end' && t[1]?.k === 'with' && t.length === 2) {
-      if (!withs.pop()) bad(r, t[0])
-      continue
-    }
-    const rules = statementRules({
-      isMatrix,
-      element,
-      userType,
-      t,
-      r,
-      cursor,
-      host,
-      slots,
-      a,
-      take,
-      need,
-      literal,
-      bad,
-      peek,
-      cell,
-      withs,
-      emit,
-      isCell,
-      expr,
-      next,
-      stack,
-      code,
-      sheetSource,
-      qualified,
-      call,
-      isDict,
-      proc,
-      p,
-      fieldsFor,
-      budget,
-      entry,
-      isMember,
-      member,
-      location
-    })
-    rules.find(rule => rule.when()).run()
-    if (cursor.i !== t.length) bad(r, t[cursor.i])
-    if (stack.at(-1)?.loop === 'select' && !stack.at(-1).seen && t[0].k !== 'select') bad(r, t[0])
-    if (cursor.multi && !['assign', 'clear', 'load', 'dump'].includes(code.at(-1)?.op)) bad(r, t[0])
   }
   if (stack.length || withs.length) bad(rows[p.end])
   for (const c of code)

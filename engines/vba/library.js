@@ -19,6 +19,11 @@ export const functions = {
   isnumeric: [1, 1],
   instr: [2, 3],
   replace: [3, 3],
+  instrrev: [2, 2],
+  sgn: [1, 1],
+  choose: [2, 30],
+  switch: [2, 30],
+  typename: [1, 1],
   iserror: [1, 1],
   dateserial: [3, 3],
   year: [1, 1],
@@ -75,6 +80,7 @@ export const aggregates = {
   counta: v => v.filter(x => x.type !== 'Empty').length
 }
 const numeric = {
+  sgn: Math.sign,
   round: bank,
   cdbl: x => x,
   cint: x => {
@@ -97,6 +103,24 @@ const numeric = {
 }
 const digits = v => (v.type === 'String' && /^-?\d+$/.test(v.value) ? {type: 'Double', value: Number(v.value)} : v)
 export function apply(account, name, [v, ...rest]) {
+  if (name === 'typename') return str(v.width ? (v.width === 'integer' ? 'Integer' : 'Long') : v.type)
+  if (name === 'choose') {
+    if (!Number.isInteger(v.value)) throw Error('Unsupported Choose index')
+    return rest[v.value - 1] ?? val('Null', null)
+  }
+  if (name === 'switch') {
+    const all = [v, ...rest]
+    if (all.length % 2) fault(5)
+    for (let i = 0; i < all.length; i += 2) if (truth(all[i])) return all[i + 1]
+    return val('Null', null)
+  }
+  if (name === 'instrrev') {
+    const [source, find] = [v, rest[0]].map(x => {
+      if (x.type !== 'String' && x.type !== 'Empty') throw Error('Unsupported argument to InStrRev')
+      return String(x.value ?? '')
+    })
+    return num(find ? source.lastIndexOf(find) + 1 : source.length)
+  }
   if (name === 'clng' || name === 'cint' || name === 'cdbl') v = digits(v)
   if (name === 'sheettrim') {
     if (v.type !== 'String' && v.type !== 'Empty') throw Error('Unsupported argument to Trim')

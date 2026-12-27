@@ -6,6 +6,7 @@ import {split} from './ranges.js'
 export function createOperations({run, frame, limits, code, flow, evaluator}) {
   const {book, output, skipped, account} = run
   const {
+    position,
     sheetByKey,
     loadRange,
     dumpRange,
@@ -230,6 +231,9 @@ export function createOperations({run, frame, limits, code, flow, evaluator}) {
     },
     jump(c) {
       flow.pc = c.to - 1
+    },
+    removeitem(c) {
+      frame.get(c.dest.name).values.splice(position({name: c.dest.name, position: c.position}), 1)
     },
     add(c) {
       frame.get(c.dest.name).values.push(account(read(c.value)))

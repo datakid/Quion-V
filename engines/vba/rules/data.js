@@ -145,6 +145,7 @@ export function dataRules(context) {
       run: () => {
         const dest = location()
         need('.')
+        if (take('remove')) return emit('removeitem', {dest, position: expr()})
         need('add')
         emit('add', {dest, value: expr()})
       }

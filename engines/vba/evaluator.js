@@ -38,8 +38,12 @@ export function createEvaluator({run, frame, limits, depth, invoke}) {
   function single(source) {
     const range = resolve(source),
       refs = range.refs ?? [range.ref]
-    if (refs.length > 1) throw Error('Unsupported multi-cell Range variable')
-    return {sheet: range.sheet ?? book.active, ref: refs[0] ?? address(read(range.row).value, read(range.col).value)}
+    const block = refs.length > 1 ? refs[0] + ':' + refs.at(-1) : undefined
+    return {
+      block,
+      sheet: range.sheet ?? book.active,
+      ref: refs[0] ?? address(read(range.row).value, read(range.col).value)
+    }
   }
   function region(name, ref) {
     const cells = book.sheets.get(name)
@@ -117,6 +121,13 @@ export function createEvaluator({run, frame, limits, depth, invoke}) {
     return name
   }
   function locate(e, clip) {
+    if (e.selected?.includes(':')) {
+      const [use, name] = e.selected.split(':')
+      const at = frame.get(name).values[0]
+      if (!at) fault(91)
+      const whole = at.block ?? at.ref
+      e = {...e, selected: null, sheet: at.sheet, dyn: str(use === 'first' ? whole.split(':')[0] : whole)}
+    }
     if (e.selected) {
       const selection = run.selection
       if (!selection) throw Error('Unsupported ' + e.selected + ' before any Select')
@@ -139,10 +150,15 @@ export function createEvaluator({run, frame, limits, depth, invoke}) {
     if (found.refs && e.offset) throw Error('Unsupported block Offset')
     return {...e, dyn: null, ...found}
   }
+  function entered(v) {
+    if (v?.type !== 'String') return v
+    if (v.value === '') return empty
+    return /^-?\d{1,15}$/.test(v.value) ? num(Number(v.value)) : v
+  }
   function cell(e, v) {
     e = resolve(e)
     if (e.refs) throw Error('Unsupported multi-cell value')
-    return book.cell(e.sheet, e.ref, v, run.current)
+    return book.cell(e.sheet, e.ref, entered(v), run.current)
   }
   function call({u, args}) {
     const passed = args.map(a => {
@@ -168,6 +184,11 @@ export function createEvaluator({run, frame, limits, depth, invoke}) {
   function member(e, v) {
     const at = frame.get(e.name).values[0]
     if (!at) fault(91)
+    if (at.block) {
+      if (v === undefined || e.offset) throw Error('Unsupported multi-cell Range variable use')
+      for (const ref of block(at.block).refs) cell({sheet: at.sheet, ref}, account({...v}))
+      return v
+    }
     return cell({...at, offset: e.offset}, v)
   }
   function lookup(e) {
@@ -299,7 +320,7 @@ export function createEvaluator({run, frame, limits, depth, invoke}) {
     const range = resolve(c.dest)
     const refs = range.refs ?? [range.ref]
     if ((range.shape ?? '1x1') !== data.h + 'x' + data.w) throw Error('Unsupported array and range shape')
-    refs.forEach((ref, k) => book.cell(range.sheet, ref, account({...data.cells[k]}), run.current))
+    refs.forEach((ref, k) => book.cell(range.sheet, ref, account({...entered(data.cells[k])}), run.current))
   }
   function sortRange(c) {
     const range = resolve(c.range)
@@ -385,6 +406,11 @@ export function createEvaluator({run, frame, limits, depth, invoke}) {
           : operator === '>='
             ? v.value >= limit
             : v.value <= limit)
+  }
+  function position(e) {
+    const at = read(e.position).value
+    if (!Number.isInteger(at) || at < 1 || at > frame.get(e.name).values.length) fault(9)
+    return at - 1
   }
   function read(e) {
     if (e.op === 'isnothing') return val('Boolean', !frame.get(e.name).values[0])
@@ -507,6 +533,7 @@ export function createEvaluator({run, frame, limits, depth, invoke}) {
       return cell(e)
     }
     if (e.op === 'count') return num(frame.get(e.name).values.length)
+    if (e.op === 'item') return frame.get(e.name).values[position(e)]
     const bool = v => {
       if (v.type !== 'Boolean') throw Error('Unsupported logical operand')
       return v.value
@@ -563,6 +590,7 @@ export function createEvaluator({run, frame, limits, depth, invoke}) {
     return num(n)
   }
   return {
+    position,
     sheetByKey,
     local,
     sheetNamed,

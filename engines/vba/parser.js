@@ -204,7 +204,20 @@ export function createParser({a, modules, p, r, t, slots, code, graph, bad, comp
       need('.')
     }
     let refs, shape, dyn
-    let selected
+    let selected, inner
+    if (wholeRange()) {
+      const name = next().k
+      selected = 'var:' + name
+      if (peek() === '.' && t[cursor.i + 1]?.k === 'cells' && t[cursor.i + 2]?.k === '(') {
+        cursor.i += 3
+        const down = expr()
+        need(',')
+        const across = expr()
+        need(')')
+        selected = 'first:' + name
+        inner = [down, across].map(at => ({op: '-', left: at, right: num(1)}))
+      }
+    }
     if (peek() === 'selection' || peek() === 'activecell') selected = next().k
     if (selected) {
       dyn = null
@@ -265,7 +278,7 @@ export function createParser({a, modules, p, r, t, slots, code, graph, bad, comp
       cursor.i += 2
       region = true
     }
-    const offset = shift()
+    const offset = shift() ?? inner
     if (peek() === '.' && t[cursor.i + 1]?.k === 'resize') {
       cursor.i += 2
       need('(')
@@ -322,7 +335,28 @@ export function createParser({a, modules, p, r, t, slots, code, graph, bad, comp
       dyn
     }
   }
+  const wholeRange = () => {
+    if (slots.get(peek())?.kind !== 'range') return false
+    const following = t[cursor.i + 1]?.k
+    const uses = [
+      'rows',
+      'columns',
+      'count',
+      'cells',
+      'copy',
+      'sort',
+      'find',
+      'clearcontents',
+      'clear',
+      'resize',
+      'currentregion'
+    ]
+    return (
+      !following || following === ')' || following === ',' || (following === '.' && uses.includes(t[cursor.i + 2]?.k))
+    )
+  }
   const isCell = () =>
+    wholeRange() ||
     [
       'worksheets',
       'sheets',
@@ -333,7 +367,8 @@ export function createParser({a, modules, p, r, t, slots, code, graph, bad, comp
       'cells',
       'selection',
       'activecell'
-    ].includes(peek()) || slots.get(peek())?.kind === 'sheet'
+    ].includes(peek()) ||
+    slots.get(peek())?.kind === 'sheet'
   function atom() {
     const x = t[cursor.i]
     if (!x) bad(r)
@@ -553,6 +588,15 @@ export function createParser({a, modules, p, r, t, slots, code, graph, bad, comp
       cursor.i++
       return call(d)
     }
+    if (slots.get(peek())?.collection) {
+      const name = next().k
+      if (take('(')) return item(name)
+      need('.')
+      if (take('count')) return {op: 'count', name}
+      need('item')
+      need('(')
+      return item(name)
+    }
     const e = location()
     if (slots.get(e.name).collection) {
       need('.')
@@ -560,6 +604,11 @@ export function createParser({a, modules, p, r, t, slots, code, graph, bad, comp
       e.op = 'count'
     }
     return e
+  }
+  function item(name) {
+    const position = expr()
+    need(')')
+    return {op: 'item', name, position}
   }
   function expr(min = 1) {
     let left = atom()

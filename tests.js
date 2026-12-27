@@ -559,5 +559,13 @@ await test('Date needs a supplied day', async () => {
   )
   return result.output[0].value === '2026-03-05'
 })
+await test('multi-cell Range variables', async () =>
+  (await printed(
+    'Sub Main()\nDim rng As Range, c As Range\nDim s As Long\nSet rng = Range("H1:I3")\nrng.Value = 2\nFor Each c In rng\ns = s + c.Value\nNext\nrng.Cells(2, 2).Value = 10\nDebug.Print s & "," & rng.Rows.Count & rng.Columns.Count & "," & WorksheetFunction.Sum(rng) & "," & rng.Row\nEnd Sub'
+  )) === '12,32,20,1')
+await test('Collection items and text entered into cells', async () =>
+  (await printed(
+    'Sub Main()\nDim col As New Collection\nDim v\nDim s As String\ncol.Add "a"\ncol.Add "b"\ncol.Add "c"\ncol.Remove 2\nFor Each v In col\ns = s & v\nNext\nRange("H1").Value = "007"\nRange("H2").Value = ""\nDebug.Print s & col(2) & col.Item(1) & col.Count & "," & Range("H1").Value + 1 & IsEmpty(Range("H2"))\nEnd Sub'
+  )) === 'acca2,8True')
 log('Finished')
 results.dataset.finished = 'true'

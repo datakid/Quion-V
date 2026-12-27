@@ -22,7 +22,11 @@ export function flowRules(context) {
           cursor.i += 2
         } else {
           const array = next()?.k
-          if (slot?.kind !== 'variant' || slot.array || !(slots.get(array)?.array || slots.get(array)?.matrix))
+          if (
+            slot?.kind !== 'variant' ||
+            slot.array ||
+            !(slots.get(array)?.array || slots.get(array)?.matrix || slots.get(array)?.collection)
+          )
             bad(r, t[0])
           source = {array}
         }

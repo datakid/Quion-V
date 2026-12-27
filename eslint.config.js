@@ -8,6 +8,10 @@ export default [
       sourceType: 'module',
       globals: Object.fromEntries(names.split(' ').map(name => [name, 'readonly']))
     },
-    rules: {'no-undef': 'error', 'no-unused-vars': ['error', {args: 'none', caughtErrors: 'none'}]}
+    rules: {
+      'no-undef': 'error',
+      'no-dupe-keys': 'error',
+      'no-unused-vars': ['error', {args: 'none', caughtErrors: 'none'}]
+    }
   }
 ]

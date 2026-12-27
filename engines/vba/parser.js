@@ -204,7 +204,11 @@ export function createParser({a, modules, p, r, t, slots, code, graph, bad, comp
       need('.')
     }
     let refs, shape, dyn
-    if (take('range')) {
+    let selected
+    if (peek() === 'selection' || peek() === 'activecell') selected = next().k
+    if (selected) {
+      dyn = null
+    } else if (take('range')) {
       need('(')
       const save = cursor.i,
         pair = () => {
@@ -247,7 +251,7 @@ export function createParser({a, modules, p, r, t, slots, code, graph, bad, comp
       need(',')
       col = expr()
     }
-    need(')')
+    if (!selected) need(')')
     let end, resize
     if (peek() === '.' && t[cursor.i + 1]?.k === 'end') {
       cursor.i += 2
@@ -276,10 +280,10 @@ export function createParser({a, modules, p, r, t, slots, code, graph, bad, comp
     if (moved && refs) bad(r, t[0])
     if (peek() === '.' && t[cursor.i + 1]?.k === 'cells' && t[cursor.i + 2]?.k !== '(' && t[cursor.i + 2]?.k !== '.')
       cursor.i += 2
-    const node = {sheet, sheetVar, sheetExpr, row, col, ref, dyn, end, region, offset, resize, refs, shape}
+    const node = {selected, sheet, sheetVar, sheetExpr, row, col, ref, dyn, end, region, offset, resize, refs, shape}
     if (bare) {
-      if (!ref && !dyn && !row) bad(r, t[0])
-      return {...node, refs: dyn || moved || !ref ? null : (refs ?? [ref])}
+      if (!ref && !dyn && !row && !selected) bad(r, t[0])
+      return {...node, refs: selected || dyn || moved || !ref ? null : (refs ?? [ref])}
     }
     if (peek() === '.' && ['row', 'column', 'address'].includes(t[cursor.i + 1]?.k)) {
       cursor.i++
@@ -299,11 +303,37 @@ export function createParser({a, modules, p, r, t, slots, code, graph, bad, comp
       clear = dotted && (take('clearcontents') || take('clear'))
     if (dotted && !clear && !take('value2')) need('value')
     if (refs) cursor.multi++
-    return {op: 'cell', end, region, resize, sheet, sheetVar, sheetExpr, row, col, ref, refs, shape, clear, offset, dyn}
+    return {
+      op: 'cell',
+      selected,
+      end,
+      region,
+      resize,
+      sheet,
+      sheetVar,
+      sheetExpr,
+      row,
+      col,
+      ref,
+      refs,
+      shape,
+      clear,
+      offset,
+      dyn
+    }
   }
   const isCell = () =>
-    ['worksheets', 'sheets', 'activesheet', 'thisworkbook', 'activeworkbook', 'range', 'cells'].includes(peek()) ||
-    slots.get(peek())?.kind === 'sheet'
+    [
+      'worksheets',
+      'sheets',
+      'activesheet',
+      'thisworkbook',
+      'activeworkbook',
+      'range',
+      'cells',
+      'selection',
+      'activecell'
+    ].includes(peek()) || slots.get(peek())?.kind === 'sheet'
   function atom() {
     const x = t[cursor.i]
     if (!x) bad(r)
@@ -415,6 +445,11 @@ export function createParser({a, modules, p, r, t, slots, code, graph, bad, comp
       if (!slots.get(name)?.array) bad(r, t[0])
       need(')')
       return {op: 'bound', name, upper}
+    }
+    if ((peek() === 'date' || peek() === 'now') && t[cursor.i].def == null && !slots.has(peek())) {
+      cursor.i++
+      if (take('(')) need(')')
+      return {op: 'today'}
     }
     if (Object.hasOwn(constants, peek()) && t[cursor.i].def == null && !slots.has(peek())) {
       const constant = constants[next().k]

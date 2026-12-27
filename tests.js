@@ -449,10 +449,8 @@ await test('formatting is skipped and reported', async () => {
   )
   return x.output.map(v => v.value).join() === 'done,3' && x.skipped.map(v => v.line).join() === '5,7,9'
 })
-await test('Activate, Select and computed formats refuse', async () =>
-  (await refused('Sheets("x").Activate')) &&
-  (await refused('Range("A1").Select')) &&
-  (await refused('Dim c As Long\nRange("A1").Font.Color = c')))
+await test('computed formats and range Activate refuse', async () =>
+  (await refused('Range("A1").Activate')) && (await refused('Dim c As Long\nRange("A1").Font.Color = c')))
 await test('Scripting.Dictionary in memory', async () =>
   (await printed(
     'Sub Main()\nDim d As Object\nDim k As Variant\nDim out As String\nSet d = CreateObject("Scripting.Dictionary")\nd.Add "a", 1\nd("b") = 2\nd("a") = d("a") + 10\nFor Each k In d.Keys\nout = out & k & d.Item(k)\nNext\nDebug.Print out & d.Count & d.Exists("A")\nOn Error Resume Next\nd.Add "a", 5\nDebug.Print Err.Number\nEnd Sub'
@@ -547,5 +545,19 @@ await test('criteria operators, CountIfs, SumIfs, Trim and whole-sheet clear', a
   (await printed(
     'Sub Main()\nCells.ClearContents\nRange("A1").Value = 1\nRange("A2").Value = 5\nRange("A3").Value = 9\nRange("B1:B3").Value = "y"\nDebug.Print WorksheetFunction.CountIf(Range("A1:A3"), ">1") & WorksheetFunction.SumIfs(Range("A1:A3"), Range("A1:A3"), "<9", Range("B1:B3"), "Y") & WorksheetFunction.CountIfs(Range("B1:B3"), "<>n") & "|" & WorksheetFunction.Trim("  a   b ")\nRange("A1").Clear\nDebug.Print IsEmpty(Range("A1"))\nEnd Sub'
   )) === '263|a b,true')
+await test('Select, Selection, sheet activation and CLng of digits', async () =>
+  (await printed(
+    'Sub Main()\nSheets(1).Activate\nRange("H1:H2").Select\nSelection.Value = CLng("5")\nSelection.Font.Bold = True\nActiveCell.Offset(0, 1).Select\nSelection.Value = 2\nDebug.Print Range("H2") + Range("I1") & ActiveCell.Address(False, False)\nEnd Sub'
+  )) === '7I1')
+await test('Date needs a supplied day', async () => {
+  const modules = await source('Sub Main()\nDebug.Print Format(Date, "yyyy-mm-dd")\nEnd Sub')
+  const result = await runtime.request(
+    'fixtures',
+    1,
+    {modules, id: 0, today: '2026-03-05', snapshot: s.book},
+    {engine: 'vba', operation: 'simulate'}
+  )
+  return result.output[0].value === '2026-03-05'
+})
 log('Finished')
 results.dataset.finished = 'true'

@@ -306,7 +306,7 @@ function sandbox() {
       'beforeend',
       btn('savetest', 'save', 'Save test') +
         btn('loadtest', 'flask-conical', 'Run test') +
-        '<input type="file" id="testfile" accept=".json" hidden><textarea id="inputs" class="cells" rows="3" spellcheck="false" aria-label="Input cells" placeholder="Input cells, one per line: A1=5 or Sheet1!B2=text"></textarea><input id="breakline" class="cells" aria-label="Pause at line" placeholder="Pause at lines, e.g. 12, Utilities:4"><input id="answers" class="cells" aria-label="Dialog answers" placeholder="Answers for InputBox and MsgBox in order, separated by |">'
+        '<input type="file" id="testfile" accept=".json" hidden><textarea id="inputs" class="cells" rows="3" spellcheck="false" aria-label="Input cells" placeholder="Input cells, one per line: A1=5 or Sheet1!B2=text"></textarea><input id="breakline" class="cells" aria-label="Pause at line" placeholder="Pause at lines, e.g. 12, Utilities:4"><input id="answers" class="cells" aria-label="Dialog answers" placeholder="Answers for InputBox and MsgBox in order, separated by |"><input id="today" class="cells" aria-label="Today’s date" placeholder="Today’s date for Date and Now, yyyy-mm-dd">'
     )
   function dialogAnswers() {
     return $('answers').value ? $('answers').value.split('|') : []
@@ -393,6 +393,7 @@ function sandbox() {
         modules: project.modules,
         id: entry,
         answers: dialogAnswers(),
+        today: $('today').value.trim(),
         snapshot: withInputs(book, $('inputs').value),
         breakAt: step ? null : breakpoints(),
         after: paused?.steps ?? -1,
@@ -437,6 +438,7 @@ function sandbox() {
       name = project.modules[d.mi].name,
       test = await makeTest(project.modules, name, d.label, withInputs(book, $('inputs').value), last)
     test.answers = dialogAnswers()
+    test.today = $('today').value.trim()
     save(new Blob([JSON.stringify(test, null, 2)], {type: 'application/json'}), name + '.' + d.label + '.test.json')
     notice('Test includes the input cell values')
   }
@@ -460,7 +462,8 @@ function sandbox() {
             modules: project.modules,
             id: d.id,
             snapshot: test.book,
-            answers: test.answers ?? []
+            answers: test.answers ?? [],
+            today: test.today ?? ''
           })
         }
       } catch (e) {

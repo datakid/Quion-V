@@ -34,7 +34,12 @@ export function compile(modules, id, a = analyze(modules), graph = new Map()) {
       if (!defaults.has(k)) bad(rows[p.line])
       return k
     }
-  if (m.kind !== 'Standard' || !p.end || !['sub', 'function'].includes(p.kind)) bad(rows[p.line])
+  if (
+    (m.kind !== 'Standard' && m.name.toLowerCase() !== 'thisworkbook') ||
+    !p.end ||
+    !['sub', 'function'].includes(p.kind)
+  )
+    bad(rows[p.line])
   want(p.kind)
   j++
   if (eat('('))
@@ -131,6 +136,8 @@ export function compile(modules, id, a = analyze(modules), graph = new Map()) {
   const statements = logicalLines(p, m, rows, bad)
   const withs = [],
     host = [
+      'selection',
+      'activecell',
       'worksheets',
       'sheets',
       'activesheet',

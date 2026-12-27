@@ -45,7 +45,11 @@ export function actionsRules(context) {
     for (const [j, x] of t.entries()) {
       if (x.k === '(') depth++
       else if (x.k === ')') depth--
-      else if (!depth && x.k === '.' && ['copy', 'delete', 'insert', 'sort', 'find'].includes(t[j + 1]?.k))
+      else if (
+        !depth &&
+        x.k === '.' &&
+        ['copy', 'delete', 'insert', 'sort', 'find', 'select', 'activate'].includes(t[j + 1]?.k)
+      )
         return t[j + 1].k
     }
     return null
@@ -104,6 +108,35 @@ export function actionsRules(context) {
         }
         if (!isCell()) bad(r, t[0])
         emit('copy', {source, target: cell(true)})
+      }
+    },
+    {
+      name: 'select',
+      when: () => method === 'select' || method === 'activate',
+      run: () => {
+        if (take('thisworkbook') || take('activeworkbook')) need('.')
+        const start = cursor.i
+        if (take('worksheets') || take('sheets')) {
+          need('(')
+          const sheet = expr()
+          need(')')
+          if (t.length === cursor.i + 2) {
+            need('.')
+            need(method)
+            return emit('activate', {sheet})
+          }
+        } else if (slots.get(peek())?.kind === 'sheet' && t.length === cursor.i + 3) {
+          const name = next().k
+          need('.')
+          need(method)
+          return emit('activate', {sheet: {op: 'sheetname', sheet: name}})
+        }
+        cursor.i = start
+        if (method !== 'select' || !isCell()) bad(r, t[cursor.i])
+        const range = cell(true)
+        need('.')
+        need('select')
+        emit('pick', {range})
       }
     },
     {

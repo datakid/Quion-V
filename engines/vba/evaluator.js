@@ -1,3 +1,4 @@
+import {dateFunctions} from './dates.js'
 import {empty, address} from './workbook.js'
 import {val, fault, cast, bank, compare, like, number, num, str, text} from './values.js'
 import {numbers, aggregates, apply} from './library.js'
@@ -77,7 +78,8 @@ export function createEvaluator({run, frame, limits, depth, invoke}) {
     return block(address(1, from) + ':' + address(last, to))
   }
   function resolve(e, clip) {
-    if (!(e.row || e.end || e.region || e.offset || e.resize || e.dyn || e.sheetVar || e.sheetExpr)) return e
+    if (!(e.row || e.end || e.region || e.offset || e.resize || e.dyn || e.sheetVar || e.sheetExpr || e.selected))
+      return e
     const found = locate(e, clip)
     if (!(found.row || found.end || found.region || found.offset || found.resize)) return found
     let ref = found.ref ?? address(read(found.row).value, columnOf(read(found.col)))
@@ -115,6 +117,12 @@ export function createEvaluator({run, frame, limits, depth, invoke}) {
     return name
   }
   function locate(e, clip) {
+    if (e.selected) {
+      const selection = run.selection
+      if (!selection) throw Error('Unsupported ' + e.selected + ' before any Select')
+      const address = e.selected === 'activecell' ? selection.text.split(':')[0] : selection.text
+      e = {...e, selected: null, sheet: selection.sheet, dyn: str(address)}
+    }
     if (e.sheetExpr) e = {...e, sheet: sheetByKey(read(e.sheetExpr)), sheetExpr: null}
     if (e.sheetVar) {
       const sheet = frame.get(e.sheetVar).values[0]
@@ -465,6 +473,11 @@ export function createEvaluator({run, frame, limits, depth, invoke}) {
     if (e.type) return e
     if (e.op === 'call') return call(e)
     if (e.op === 'err') return num(run.err)
+    if (e.op === 'today') {
+      if (!run.today) throw Error("Set today's date to use Date or Now")
+      const [year, month, day] = run.today.split('-').map(Number)
+      return dateFunctions.dateserial([num(year), num(month), num(day)])
+    }
     if (e.op === 'errText') {
       const custom = run.raised?.number === run.err ? run.raised.text : null
       return str(custom ?? (run.err ? (descriptions[run.err] ?? 'Application-defined or object-defined error') : ''))
@@ -550,6 +563,7 @@ export function createEvaluator({run, frame, limits, depth, invoke}) {
     return num(n)
   }
   return {
+    sheetByKey,
     local,
     sheetNamed,
     single,

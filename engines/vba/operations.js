@@ -6,6 +6,7 @@ import {split} from './ranges.js'
 export function createOperations({run, frame, limits, code, flow, evaluator}) {
   const {book, output, skipped, account} = run
   const {
+    sheetByKey,
     loadRange,
     dumpRange,
     element,
@@ -26,6 +27,17 @@ export function createOperations({run, frame, limits, code, flow, evaluator}) {
     read
   } = evaluator
   const operations = {
+    activate(c) {
+      const name = sheetNamed(sheetByKey(read(c.sheet)))
+      if (name !== book.active) run.selection = null
+      book.active = name
+    },
+    pick(c) {
+      const range = resolve(c.range)
+      if (sheetNamed(range.sheet) !== book.active) fault(1004)
+      const refs = range.refs ?? [range.ref]
+      run.selection = {sheet: book.active, text: refs.length > 1 ? refs[0] + ':' + refs.at(-1) : refs[0]}
+    },
     errclear() {
       run.err = 0
       run.raised = null

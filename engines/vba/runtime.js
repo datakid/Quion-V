@@ -69,10 +69,11 @@ function paused(run, c, procedure, frame) {
     output: run.output
   }
 }
-export function simulate({modules, id, snapshot, pauseAt, breakAt, after = -1, answers = []}) {
+export function simulate({modules, id, snapshot, pauseAt, breakAt, after = -1, answers = [], today = ''}) {
   const root = compile(modules, id)
   const run = createRun(snapshot)
   run.answers = [...answers]
+  run.today = today
   function invoke({p, code, slots}, bound, depth) {
     if (depth > 64) throw Error('Stack limit')
     const frame = createFrame(slots, bound, run.globals)

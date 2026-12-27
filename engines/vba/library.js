@@ -95,7 +95,9 @@ const numeric = {
     return n
   }
 }
+const digits = v => (v.type === 'String' && /^-?\d+$/.test(v.value) ? {type: 'Double', value: Number(v.value)} : v)
 export function apply(account, name, [v, ...rest]) {
+  if (name === 'clng' || name === 'cint' || name === 'cdbl') v = digits(v)
   if (name === 'sheettrim') {
     if (v.type !== 'String' && v.type !== 'Empty') throw Error('Unsupported argument to Trim')
     return account(

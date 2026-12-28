@@ -1,4 +1,4 @@
-import {shiftFormula} from './formulas.js'
+import {shiftFormula, fromR1C1} from './formulas.js'
 import {dateFunctions} from './dates.js'
 import {empty, address} from './workbook.js'
 import {val, fault, cast, bank, compare, like, number, num, str, text} from './values.js'
@@ -84,7 +84,9 @@ export function createEvaluator({run, frame, limits, depth, invoke}) {
   }
   function resolve(e, clip) {
     if (e.op === 'member') return e
-    if (!(e.row || e.end || e.region || e.offset || e.resize || e.dyn || e.sheetVar || e.sheetExpr || e.selected))
+    if (
+      !(e.row || e.end || e.region || e.offset || e.resize || e.dyn || e.sheetVar || e.sheetExpr || e.selected || e.own)
+    )
       return e
     const found = locate(e, clip)
     if (!(found.row || found.end || found.region || found.offset || found.resize)) return found
@@ -123,12 +125,31 @@ export function createEvaluator({run, frame, limits, depth, invoke}) {
     return name
   }
   function locate(e, clip) {
-    if (e.selected?.includes(':')) {
+    if (/^(var|first):/.test(e.selected)) {
       const [use, name] = e.selected.split(':')
       const at = frame.get(name).values[0]
       if (!at) fault(91)
       const whole = at.block ?? at.ref
       e = {...e, selected: null, sheet: at.sheet, dyn: str(use === 'first' ? whole.split(':')[0] : whole)}
+    }
+    if (e.own) {
+      const sheet = run.codeNames.get(e.own.toLowerCase())
+      if (!sheet) throw Error('Unsupported sheet code name ' + e.own)
+      if (!/^(var|first):/.test(e.selected)) e = {...e, sheet, own: undefined}
+    }
+    if (e.selected?.startsWith('body:') || e.selected?.startsWith('column:')) {
+      const [use, name] = e.selected.split(':')
+      const table = tableOf(name)
+      const [top, left] = split(table.from)
+      const [bottom, right] = split(table.to)
+      const first = top + table.header
+      const last = bottom - table.totals
+      if (last < first) fault(91)
+      const at = use === 'column' ? read(e.column).value : null
+      if (at !== null && (!Number.isInteger(at) || at < 1 || left + at - 1 > right)) fault(9)
+      const from = address(first, at === null ? left : left + at - 1)
+      const to = address(last, at === null ? right : left + at - 1)
+      e = {...e, selected: null, own: undefined, sheet: table.sheet, dyn: str(from + ':' + to)}
     }
     if (e.selected === 'usedrange') {
       const sheet = e.sheetVar
@@ -192,7 +213,11 @@ export function createEvaluator({run, frame, limits, depth, invoke}) {
   function cell(e, v) {
     e = resolve(e)
     if (e.refs) throw Error('Unsupported multi-cell value')
-    if (e.formula) return formulaCell(e, v)
+    if (e.formula) {
+      if (e.formula !== 'r1c1') return formulaCell(e, v)
+      if (v?.type !== 'String') throw Error('Unsupported FormulaR1C1 use')
+      return formulaCell({...e, formula: true, anchor: e.ref}, str(fromR1C1(v.value, ...split(e.ref))))
+    }
     return book.cell(e.sheet, e.ref, entered(v), run.current)
   }
   function call({u, args}) {
@@ -447,7 +472,40 @@ export function createEvaluator({run, frame, limits, depth, invoke}) {
     if (!Number.isInteger(at) || at < 1 || at > frame.get(e.name).values.length) fault(9)
     return at - 1
   }
+  function tableOf(name) {
+    const table = frame.get(name).values[0]
+    if (!table) fault(91)
+    return table
+  }
+  function findTable(c) {
+    const sheet = c.own
+      ? run.codeNames.get(c.own.toLowerCase())
+      : c.sheet
+        ? sheetNamed(sheetByKey(read(c.sheet)))
+        : book.active
+    const table = run.tables.find(
+      x => x.sheet === sheet && x.name.toLowerCase() === String(read(c.table).value).toLowerCase()
+    )
+    if (!table) fault(9)
+    frame.get(c.name).values[0] = table
+  }
+  function addTableRow(c) {
+    const table = tableOf(c.name)
+    if (table.totals) throw Error('Unsupported ListRows.Add with a totals row')
+    const [row, column] = split(table.to)
+    table.to = address(row + 1, column)
+  }
   function read(e) {
+    if (e.op === 'emptytable') {
+      const table = tableOf(e.name)
+      return val('Boolean', split(table.to)[0] - table.totals < split(table.from)[0] + table.header)
+    }
+    if (e.op === 'tablecount') {
+      const table = tableOf(e.name)
+      const [top, left] = split(table.from)
+      const [bottom, right] = split(table.to)
+      return num(e.what === 'listcolumns' ? right - left + 1 : bottom - table.totals - top - table.header + 1)
+    }
     if (e.op === 'isnothing') return val('Boolean', !frame.get(e.name).values[0])
     if (e.op === 'entry') return entryAccess(e)
     if (e.op === 'exists') return val('Boolean', table(e.name).has(keyOf(read(e.key))))
@@ -629,6 +687,8 @@ export function createEvaluator({run, frame, limits, depth, invoke}) {
     return num(n)
   }
   return {
+    findTable,
+    addTableRow,
     position,
     sheetByKey,
     local,

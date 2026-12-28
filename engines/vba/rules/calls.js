@@ -15,6 +15,16 @@ export function callsRules(context) {
       }
     },
     {
+      name: 'table-add-row',
+      when: () =>
+        slots.get(peek())?.kind === 'table' && t[cursor.i + 2]?.k === 'listrows' && t[cursor.i + 4]?.k === 'add',
+      run: () => {
+        const name = next().k
+        cursor.i += 4
+        emit('addrow', {name})
+      }
+    },
+    {
       name: 'split',
       when: () => {
         const slot = slots.get(peek())

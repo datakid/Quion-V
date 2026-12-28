@@ -1,3 +1,4 @@
+import {isLocked} from './protection.js'
 import CFB from '../../vendor/cfb.mjs'
 import {traverse} from '../../packages/kit-io/container.js'
 const fail = message => {
@@ -96,7 +97,7 @@ function compound(b) {
     return new Uint8Array(data)
   }
   const meta = decode(get('PROJECT'), 'windows-1252')
-  if (/(?:^|[\r\n])\s*(?:CMG|DPB|GC)\s*=/i.test(meta) || meta.includes('\0'))
+  if (meta.includes('\0') || isLocked(meta))
     fail('Locked or unverified protection — provide an authorized unlocked .bas, .cls or .frm export.')
   check(/^ID=/im.test(meta) && /^(Module|Class|Document|BaseClass)=/im.test(meta))
   const d = inflate(get('VBA/dir')),
@@ -210,7 +211,9 @@ export async function extract(files, encoding) {
         xml: book.endsWith('xml')
           ? new Map(
               [...zip].filter(([k]) =>
-                /^xl\/((workbook|sharedStrings)\.xml|_rels\/workbook.xml.rels|worksheets\/sheet\d+\.xml)$/.test(k)
+                /^xl\/((workbook|sharedStrings)\.xml|_rels\/workbook.xml.rels|worksheets\/sheet\d+\.xml|worksheets\/_rels\/sheet\d+\.xml\.rels|tables\/table\d+\.xml)$/.test(
+                  k
+                )
               )
             )
           : null

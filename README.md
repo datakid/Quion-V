@@ -33,7 +33,7 @@ Run a procedure in Sandbox, choose Save test, then Run test with that file to co
 
 ## Sandbox support
 
-Entry is a parameterless standard-module Sub. Unsupported code is refused or stops the run, with nothing written to the source file. No native equivalence is claimed.
+Entry is a parameterless Sub in a standard, sheet or ThisWorkbook module. Excel tables are supported through ListObjects, DataBodyRange, ListColumns, ListRows.Add and FormulaR1C1. Unsupported code is refused or stops the run, with nothing written to the source file. No native equivalence is claimed.
 
 - Procedures: Sub and Function, scalar ByRef/ByVal, array, Worksheet and single-cell Range parameters, module-qualified calls, Optional with literal defaults, recursion to 64 frames.
 - Flow: If, Select Case, For/Step, For Each, Do, While, Exit, GoTo, On Error, Resume, With.

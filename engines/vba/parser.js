@@ -200,6 +200,15 @@ export function createParser({a, modules, p, r, t, slots, code, graph, bad, comp
   function cell(bare) {
     let sheet, ref, row, col
     let sheetVar, sheetExpr
+    const module = modules[p.mi]
+    let own = module.kind === 'Document' && module.name.toLowerCase() !== 'thisworkbook' ? module.name : undefined
+    const codeName = modules.find(m => m.kind === 'Document' && m.name.toLowerCase() === peek())
+    if (codeName && peek() !== 'thisworkbook' && t[cursor.i + 1]?.k === '.') {
+      own = codeName.name
+      cursor.i += 2
+    } else if (peek() === 'me' && own) cursor.i += 2
+    else if (['activesheet', 'worksheets', 'sheets'].includes(peek()) || slots.get(peek())?.kind === 'sheet')
+      own = undefined
     const book = take('thisworkbook') || take('activeworkbook')
     if (book) need('.')
     if (take('worksheets') || take('sheets')) {
@@ -217,7 +226,20 @@ export function createParser({a, modules, p, r, t, slots, code, graph, bad, comp
     }
     let refs, shape, dyn
     let selected, inner
-    if (wholeRange()) {
+    if (isTable()) {
+      const name = next().k
+      cursor.i++
+      if (next().k === 'databodyrange') selected = 'body:' + name
+      else {
+        need('(')
+        const column = expr()
+        need(')')
+        need('.')
+        need('databodyrange')
+        selected = 'column:' + name
+        inner = [column]
+      }
+    } else if (wholeRange()) {
       const name = next().k
       selected = 'var:' + name
       if (peek() === '.' && t[cursor.i + 1]?.k === 'cells' && t[cursor.i + 2]?.k === '(') {
@@ -290,7 +312,8 @@ export function createParser({a, modules, p, r, t, slots, code, graph, bad, comp
       cursor.i += 2
       region = true
     }
-    const offset = shift() ?? inner
+    const column = selected?.startsWith('column:') ? inner[0] : undefined
+    const offset = shift() ?? (column ? undefined : inner)
     if (peek() === '.' && t[cursor.i + 1]?.k === 'resize') {
       cursor.i += 2
       need('(')
@@ -309,7 +332,24 @@ export function createParser({a, modules, p, r, t, slots, code, graph, bad, comp
     }
     if (peek() === '.' && t[cursor.i + 1]?.k === 'cells' && t[cursor.i + 2]?.k !== '(' && t[cursor.i + 2]?.k !== '.')
       cursor.i += 2
-    const node = {selected, sheet, sheetVar, sheetExpr, row, col, ref, dyn, end, region, offset, resize, refs, shape}
+    const node = {
+      column,
+      own,
+      selected,
+      sheet,
+      sheetVar,
+      sheetExpr,
+      row,
+      col,
+      ref,
+      dyn,
+      end,
+      region,
+      offset,
+      resize,
+      refs,
+      shape
+    }
     if (bare) {
       if (!ref && !dyn && !row && !selected) bad(r, t[0])
       return {...node, refs: selected || dyn || moved || !ref ? null : (refs ?? [ref])}
@@ -330,12 +370,14 @@ export function createParser({a, modules, p, r, t, slots, code, graph, bad, comp
     }
     const dotted = take('.'),
       clear = dotted && (take('clearcontents') || take('clear'))
-    const formula = dotted && !clear && take('formula')
+    const formula = dotted && !clear && (take('formular1c1') ? 'r1c1' : take('formula'))
     if (dotted && !clear && !formula && !take('value2')) need('value')
     if (refs) cursor.multi++
     return {
       op: 'cell',
       formula,
+      own,
+      column,
       selected,
       end,
       region,
@@ -377,7 +419,18 @@ export function createParser({a, modules, p, r, t, slots, code, graph, bad, comp
       !following || following === ')' || following === ',' || (following === '.' && uses.includes(t[cursor.i + 2]?.k))
     )
   }
+  const isTable = () => {
+    if (slots.get(peek())?.kind !== 'table' || t[cursor.i + 1]?.k !== '.') return false
+    const word = t[cursor.i + 2]?.k
+    return (
+      (word === 'databodyrange' && t[cursor.i + 3]?.k !== 'is') ||
+      (word === 'listcolumns' && t[cursor.i + 3]?.k === '(')
+    )
+  }
   const isCell = () =>
+    isTable() ||
+    ['me'].includes(peek()) ||
+    modules.some(m => m.kind === 'Document' && m.name.toLowerCase() === peek() && t[cursor.i + 1]?.k === '.') ||
     wholeRange() ||
     [
       'worksheets',
@@ -479,10 +532,28 @@ export function createParser({a, modules, p, r, t, slots, code, graph, bad, comp
       cursor.i += lead + 3
       return num(axis === 'rows' ? 1048576 : 16384)
     }
-    if (slots.get(peek())?.kind === 'range' && t[cursor.i + 1]?.k === 'is' && t[cursor.i + 2]?.k === 'nothing') {
+    if (
+      ['range', 'table'].includes(slots.get(peek())?.kind) &&
+      t[cursor.i + 1]?.k === 'is' &&
+      t[cursor.i + 2]?.k === 'nothing'
+    ) {
       const name = peek()
       cursor.i += 3
       return {op: 'isnothing', name}
+    }
+    if (slots.get(peek())?.kind === 'table' && !isTable()) {
+      const name = next().k
+      need('.')
+      if (take('databodyrange')) {
+        need('is')
+        need('nothing')
+        return {op: 'emptytable', name}
+      }
+      const what = next()?.k
+      if (what !== 'listcolumns' && what !== 'listrows') bad(r, t[0])
+      need('.')
+      need('count')
+      return {op: 'tablecount', name, what}
     }
     if (isDict()) return entry()
     if (isCell()) return cell()

@@ -6,6 +6,8 @@ import {split} from './ranges.js'
 export function createOperations({run, frame, limits, code, flow, evaluator}) {
   const {book, output, skipped, account} = run
   const {
+    findTable,
+    addTableRow,
     position,
     sheetByKey,
     loadRange,
@@ -28,6 +30,8 @@ export function createOperations({run, frame, limits, code, flow, evaluator}) {
     read
   } = evaluator
   const operations = {
+    settable: findTable,
+    addrow: addTableRow,
     activate(c) {
       const name = sheetNamed(sheetByKey(read(c.sheet)))
       if (name !== book.active) run.selection = null

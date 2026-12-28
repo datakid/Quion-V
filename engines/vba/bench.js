@@ -21,7 +21,12 @@ export async function makeTest(modules, module, procedure, book, run) {
     module,
     procedure,
     source: await hash(modules),
-    book: {active: book.active, sheets: [...book.sheets].map(([name, cells]) => [name, [...cells]])},
+    book: {
+      active: book.active,
+      tables: book.tables,
+      codeNames: [...(book.codeNames ?? [])],
+      sheets: [...book.sheets].map(([name, cells]) => [name, [...cells]])
+    },
     expected: observe(run)
   }
 }
@@ -51,7 +56,10 @@ export function readTest(text) {
         ]
       })
     )
-    return {...f, book: {active: f.book.active, sheets}}
+    return {
+      ...f,
+      book: {active: f.book.active, sheets, tables: f.book.tables ?? [], codeNames: new Map(f.book.codeNames ?? [])}
+    }
   } catch {
     throw Error('Not a valid Quoin V test file')
   }
@@ -80,5 +88,5 @@ export function withInputs(book, text) {
           : {type: 'String', value: raw}
     cells.set(m[2].toUpperCase(), value)
   }
-  return {active: book.active, sheets}
+  return {...book, sheets}
 }

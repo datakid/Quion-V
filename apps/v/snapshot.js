@@ -1,4 +1,21 @@
+import {shiftFormula} from '../../engines/vba/formulas.js'
 import {normalize} from '../../engines/vba/workbook.js'
+const point = ref => {
+  const [, column, row] = /^([A-Z]+)(\d+)$/.exec(ref)
+  return [Number(row), [...column].reduce((n, c) => 26 * n + c.charCodeAt(0) - 64, 0)]
+}
+function shared(master, ref) {
+  const [row, column] = point(ref)
+  const [top, left] = point(master.ref)
+  try {
+    return master.text
+      .split(/("(?:[^"]|"")*")/)
+      .map((part, i) => (i % 2 ? part : shiftFormula(part, row - top, column - left)))
+      .join('')
+  } catch {
+    return master.text
+  }
+}
 export function snapshot(parts) {
   const xml = path => {
     const s = new TextDecoder('utf-8', {fatal: true}).decode(parts.get(path))
@@ -10,6 +27,8 @@ export function snapshot(parts) {
   const book = xml('xl/workbook.xml'),
     rels = xml('xl/_rels/workbook.xml.rels'),
     sheets = new Map(),
+    codeNames = new Map(),
+    tables = [],
     strings = parts.has('xl/sharedStrings.xml')
       ? [...xml('xl/sharedStrings.xml').querySelectorAll('si')].map(s => s.textContent)
       : []
@@ -17,7 +36,8 @@ export function snapshot(parts) {
   for (const s of book.querySelectorAll('sheet')) {
     const rel = [...rels.querySelectorAll('Relationship')].find(x => x.getAttribute('Id') === s.getAttribute('r:id'))
     const path = rel.getAttribute('Target').replace(/^\/xl\//, ''),
-      cells = new Map()
+      cells = new Map(),
+      masters = new Map()
     for (const c of xml('xl/' + path).querySelectorAll('c')) {
       const ref = normalize(c.getAttribute('r')),
         t = c.getAttribute('t'),
@@ -31,10 +51,35 @@ export function snapshot(parts) {
       else if (t === 'b') Object.assign(cell, {type: 'Boolean', value: v === '1'})
       else if (!t || t === 'n') Object.assign(cell, {type: 'Double', value: Number(v)})
       else Object.assign(cell, {type: t === 'e' ? 'Error' : t === 'd' ? 'Date' : 'String', value: v})
-      if (f) cell.formula = f.textContent
+      if (f) {
+        const group = f.getAttribute('t') === 'shared' ? f.getAttribute('si') : null
+        if (group !== null && f.textContent) masters.set(group, {ref, text: f.textContent})
+        cell.formula = !f.textContent && masters.has(group) ? shared(masters.get(group), ref) : f.textContent
+      }
       cells.set(ref, cell)
     }
-    sheets.set(s.getAttribute('name'), cells)
+    const name = s.getAttribute('name')
+    sheets.set(name, cells)
+    const codeName = xml('xl/' + path)
+      .querySelector('sheetPr')
+      ?.getAttribute('codeName')
+    if (codeName) codeNames.set(codeName.toLowerCase(), name)
+    const links = 'xl/' + path.replace(/([^/]+)$/, '_rels/$1.rels')
+    if (!parts.has(links)) continue
+    for (const link of xml(links).querySelectorAll('Relationship')) {
+      const target = /tables\/table\d+\.xml$/.exec(link.getAttribute('Target'))?.[0]
+      if (!target || !parts.has('xl/' + target)) continue
+      const table = xml('xl/' + target).documentElement
+      const [from, to = from] = table.getAttribute('ref').split(':')
+      tables.push({
+        name: table.getAttribute('displayName'),
+        sheet: name,
+        from: normalize(from),
+        to: normalize(to),
+        header: Number(table.getAttribute('headerRowCount') ?? 1),
+        totals: Number(table.getAttribute('totalsRowCount') ?? 0)
+      })
+    }
   }
-  return {active: [...sheets.keys()][active], sheets}
+  return {active: [...sheets.keys()][active], sheets, codeNames, tables}
 }

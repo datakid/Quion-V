@@ -1,3 +1,4 @@
+import {isLocked} from './engines/vba/protection.js'
 import {makeTest, readTest, observe, mismatches, withInputs} from './engines/vba/bench.js'
 import {sample} from './apps/v/sample.js'
 import {snapshot} from './apps/v/snapshot.js'
@@ -597,6 +598,64 @@ await test('reading an uncomputed formula stops the run', async () => {
   } catch (e) {
     return String(e).includes('No formula cache')
   }
+})
+const protect = data => {
+  const seed = 0x41
+  const key = 0x17
+  const payload = [...Array((seed & 6) / 2).fill(7), data.length, 0, 0, 0, ...data]
+  let previous = seed ^ 2
+  let last = seed ^ key
+  let plain = key
+  const out = [seed, previous, last]
+  for (const byte of payload) {
+    const encrypted = byte ^ ((previous + plain) & 255)
+    out.push(encrypted)
+    previous = last
+    last = encrypted
+    plain = byte
+  }
+  return out.map(x => x.toString(16).padStart(2, '0')).join('')
+}
+const stream = (state, password, visibility) =>
+  `ID="x"\r\nCMG="${protect(state)}"\r\nDPB="${protect(password)}"\r\nGC="${protect(visibility)}"\r\n`
+await test('unprotected Excel project is accepted', async () => !isLocked(stream([0, 0, 0, 0], [0], [255])))
+await test('password, protection flag, hidden or unreadable projects stay refused', async () =>
+  [
+    stream([0, 0, 0, 0], Array(29).fill(255), [255]),
+    stream([1, 0, 0, 0], [0], [255]),
+    stream([0, 0, 0, 0], [0], [0]),
+    'CMG="00"\r\nDPB="00"\r\nGC="00"',
+    'DPB="abcdef"'
+  ].every(isLocked))
+await test('sheet-module macro clears an Arabic table and refills R1C1 formulas', async () => {
+  const [module] = await source(
+    'Sub Fix()\nDim tbl As ListObject\nOn Error Resume Next\nSet tbl = ActiveSheet.ListObjects("student")\nOn Error GoTo 0\nIf tbl Is Nothing Then Exit Sub\nIf tbl.DataBodyRange Is Nothing Then tbl.ListRows.Add\nDebug.Print tbl.ListColumns.Count\ntbl.ListColumns(2).DataBodyRange.ClearContents\ntbl.ListColumns(4).DataBodyRange.FormulaR1C1 = "=RC[-2]-RC[-1]"\nDebug.Print Range("B3").Value\nEnd Sub'
+  )
+  const value = {type: 'Double', value: 5}
+  const snapshot = {
+    active: 'طلاب',
+    sheets: new Map([
+      [
+        'طلاب',
+        new Map([
+          ['B3', value],
+          ['B4', value],
+          ['C3', value]
+        ])
+      ]
+    ]),
+    codeNames: new Map([['sheet1', 'طلاب']]),
+    tables: [{name: 'student', sheet: 'طلاب', from: 'A2', to: 'D4', header: 1, totals: 0}]
+  }
+  const modules = [{...module, name: 'Sheet1', kind: 'Document'}]
+  const result = await runtime.request(
+    'fixtures',
+    1,
+    {modules, id: 0, snapshot},
+    {engine: 'vba', operation: 'simulate'}
+  )
+  const changed = result.diff.map(x => x.ref + (x.after.formula ? '=' + x.after.formula : '')).sort()
+  return result.output[0].value === 4 && changed.join() === 'B3,B4,D3=B3-C3,D4=B4-C4'
 })
 log('Finished')
 results.dataset.finished = 'true'

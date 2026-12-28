@@ -1,6 +1,8 @@
 import {defaults, num} from '../values.js'
 export function declarationsRules(context) {
   const {
+    p,
+    modules,
     userType,
     t,
     r,
@@ -26,13 +28,16 @@ export function declarationsRules(context) {
     {
       name: 'object-dim',
       when: () =>
-        peek() === 'dim' && t[2]?.k === 'as' && ['range', 'worksheet', 'object'].includes(t[3]?.k) && t.length === 4,
+        peek() === 'dim' &&
+        t[2]?.k === 'as' &&
+        ['range', 'worksheet', 'object', 'listobject'].includes(t[3]?.k) &&
+        t.length === 4,
       run: () => {
         if (slots.has(t[1].k)) bad(r, t[1])
         slots.set(t[1].k, {
           id: t[1].def,
           global: r.global,
-          kind: {range: 'range', worksheet: 'sheet', object: 'dict'}[t[3].k],
+          kind: {range: 'range', worksheet: 'sheet', object: 'dict', listobject: 'table'}[t[3].k],
           lo: 0,
           values: [null]
         })
@@ -45,8 +50,39 @@ export function declarationsRules(context) {
       run: () => {
         const x = next(),
           slot = slots.get(x?.k)
-        if (withs.length || !slot || slot.id !== x.def || !['range', 'sheet', 'dict'].includes(slot.kind)) bad(r, t[0])
+        if (withs.length || !slot || slot.id !== x.def || !['range', 'sheet', 'dict', 'table'].includes(slot.kind))
+          bad(r, t[0])
         need('=')
+        if (slot.kind === 'table') {
+          if (take('nothing')) return emit('setnothing', {name: x.k})
+          const module = modules[p.mi]
+          let own = module.kind === 'Document' && module.name.toLowerCase() !== 'thisworkbook' ? module.name : undefined
+          let sheet
+          const code = modules.find(m => m.kind === 'Document' && m.name.toLowerCase() === peek())
+          if (take('activesheet')) {
+            own = undefined
+            need('.')
+          } else if (take('worksheets') || take('sheets')) {
+            own = undefined
+            need('(')
+            sheet = expr()
+            need(')')
+            need('.')
+          } else if (slots.get(peek())?.kind === 'sheet') {
+            sheet = {op: 'sheetname', sheet: next().k}
+            own = undefined
+            need('.')
+          } else if (peek() === 'me' || code) {
+            own = code?.name ?? own
+            cursor.i++
+            need('.')
+          }
+          need('listobjects')
+          need('(')
+          const table = expr()
+          need(')')
+          return emit('settable', {name: x.k, own, sheet, table})
+        }
         if (slot.kind === 'dict') {
           need('createobject')
           need('(')

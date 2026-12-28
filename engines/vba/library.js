@@ -64,7 +64,9 @@ export const constants = {
   vbcritical: 16,
   vbquestion: 32,
   vbexclamation: 48,
-  vbinformation: 64
+  vbinformation: 64,
+  vbdefaultbutton1: 0,
+  vbdefaultbutton2: 256
 }
 export const numbers = v => v.filter(x => typeof x.value === 'number').map(x => x.value)
 const ranked = (values, direction) => {

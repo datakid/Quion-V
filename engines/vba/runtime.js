@@ -74,6 +74,8 @@ export function simulate({modules, id, snapshot, pauseAt, breakAt, after = -1, a
   const root = compile(modules, id)
   const run = createRun(snapshot)
   run.answers = [...answers]
+  run.tables = structuredClone(snapshot.tables ?? [])
+  run.codeNames = snapshot.codeNames ?? new Map()
   run.today = today
   function invoke({p, code, slots}, bound, depth) {
     if (depth > 64) throw Error('Stack limit')

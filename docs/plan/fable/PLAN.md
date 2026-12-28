@@ -1,4 +1,4 @@
-# Quion suite: architecture brief and roadmap
+# Quoin suite: architecture brief and roadmap
 
 Handoff document for the implementing agents (one per app). Written by the planning consultant for the owner.
 
@@ -22,7 +22,7 @@ They are convincing UI prototypes sitting on demo-sized engines.
 What this tells me:
 
 - **The engines are the gap.** The vendored icon file (358 KB, identical in both repos) is about 22 times larger than the whole M engine. A faithful M implementation is a language project, not a 16 KB file.
-- **The two apps have already drifted apart**: different storage, different editors, different file layout. Both call themselves "Quion" and both export a `.quion` file with incompatible JSON shapes. With three independent agents this gets worse unless a shared foundation comes first.
+- **The two apps have already drifted apart**: different storage, different editors, different file layout. Both call themselves "Quoin" and both export a `.quion` file with incompatible JSON shapes. With three independent agents this gets worse unless a shared foundation comes first.
 - **DAX and VBA do not belong in one app.** They share nothing except a worksheet grid. Splitting them into D and V is right.
 - **DAX without a data model has little meaning.** The README itself says context transition and relationship propagation are not equivalent. Those are the core of DAX, so D needs a model before it needs more functions.
 - **VBA limited to one argument-free Sub is a demo.** V needs a different centre of gravity than "run macros in the browser" (see section 6).
@@ -33,9 +33,9 @@ Keep the UI ideas and the README honesty. Rebuild the engines as tested librarie
 
 ## 2. Suite thesis
 
-> **Quion shows its work.** Open the workbook someone else built and understand it.
+> **Quoin shows its work.** Open the workbook someone else built and understand it.
 
-Logic hides in three places in the Excel and Power BI world: queries (M), measures (DAX) and macros (VBA). Each Quion app opens one of them.
+Logic hides in three places in the Excel and Power BI world: queries (M), measures (DAX) and macros (VBA). Each Quoin app opens one of them.
 
 A custom interpreter will never match Microsoft's engines on fidelity. It can do one thing theirs cannot: expose every intermediate step. That is the product.
 
@@ -54,7 +54,7 @@ A custom interpreter will never match Microsoft's engines on fidelity. It can do
 
 ---
 
-## 3. Shared foundation: Quion Kit (build this first)
+## 3. Shared foundation: Quoin Kit (build this first)
 
 One monorepo, three apps, shared packages. The M agent builds the kit while building M. The D and V agents consume it and propose changes rather than forking.
 
@@ -89,7 +89,7 @@ Decisions I recommend:
 
 ---
 
-## 4. Quion M: Power Query workbench (flagship)
+## 4. Quoin M: Power Query workbench (flagship)
 
 **Definition.** The editor Power Query deserves: open a workbook or `.pq` file, see every query, run it step by step on local data, and edit M with real code tooling.
 
@@ -141,7 +141,7 @@ Database and authenticated web connectors, query folding, privacy levels, fuzzy 
 
 ---
 
-## 5. Quion D: DAX lab
+## 5. Quoin D: DAX lab
 
 **Definition.** A small tabular model you can see through: build or import a model, write measures, and see exactly why a number is what it is.
 
@@ -169,7 +169,7 @@ Live connection to Power BI or Analysis Services, reading data out of `.pbix`, r
 **D2: workbench**
 - Model diagram, measure editor, query runner.
 - **Matrix visual** with rows, columns and slicers, because measures only make sense when evaluated under changing filters.
-- **Context Inspector**: click any cell and see the filter context, each `CALCULATE` step, each context transition and the intermediate tables as a trace tree. This is the reason to choose Quion D over anything else.
+- **Context Inspector**: click any cell and see the filter context, each `CALCULATE` step, each context transition and the intermediate tables as a trace tree. This is the reason to choose Quoin D over anything else.
 - Done when: every cell in the matrix can be explained by the inspector, and the trace matches the engine's actual evaluation path.
 
 **D3: files and review tools**
@@ -181,7 +181,7 @@ Live connection to Power BI or Analysis Services, reading data out of `.pbix`, r
 
 ---
 
-## 6. Quion V: VBA inspector and sandbox
+## 6. Quoin V: VBA inspector and sandbox
 
 **Definition.** Read, audit, clean up and step through macros without opening Excel.
 
@@ -282,7 +282,7 @@ If the three agents must run in parallel, freeze the kit interfaces first and le
 - No partial implementations that return plausible values. Throw `Unsupported` with the name and span.
 - UI code never imports engine internals.
 - One milestone per change set, each with a short demo script the owner can follow.
-- Do not copy Microsoft's icons, layouts or names. Describe the apps as "for Power Query M", "for DAX", "for VBA" and state that Quion is not affiliated.
+- Do not copy Microsoft's icons, layouts or names. Describe the apps as "for Power Query M", "for DAX", "for VBA" and state that Quoin is not affiliated.
 
 ---
 

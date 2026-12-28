@@ -1,10 +1,10 @@
-# Quion V · next agent handoff
+# Quoin V · next agent handoff
 
-Continue `datakid/Quion-V` main, not Quion-D or M. Base observed: `7b38006fb343efe14e2317760fa2756fd7df93cf`. This is a source handoff for the owner, not a release or a GitHub push. Compare against current main before applying. Start with [README](README.md) for capabilities, limits and file paths. Serve the repository root over HTTP(S); no build step, environment variables or URL parameters.
+Continue `datakid/Quoin-V` main, not Quoin-D or M. Base observed: `7b38006fb343efe14e2317760fa2756fd7df93cf`. This is a source handoff for the owner, not a release or a GitHub push. Compare against current main before applying. Start with [README](README.md) for capabilities, limits and file paths. Serve the repository root over HTTP(S); no build step, environment variables or URL parameters.
 
 ## Local plan pack
 
-The original Quion-M `docs/plan` references were copied from main as planning material. No external reading is required to pick up the V scope. Historical links, cross-app documents and proposals in the originals do not override this handoff. The identity file is reference text, not a runnable page or a brand pack.
+The original Quoin-M `docs/plan` references were copied from main as planning material. No external reading is required to pick up the V scope. Historical links, cross-app documents and proposals in the originals do not override this handoff. The identity file is reference text, not a runnable page or a brand pack.
 
 - [VBA.md](docs/plan/VBA.md) — detailed scope, requests to owner, gate demos and non-goals.
 - [Fable plan §6](docs/plan/fable/PLAN.md#6-quion-v-vba-inspector-and-sandbox) — original V roadmap. Other sections are suite context only.

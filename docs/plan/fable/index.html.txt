@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Quion: suite identity board</title>
-  <meta name="description" content="Visual identity for the Quion suite: Quion M, Quion D and Quion V.">
+  <title>Quoin: suite identity board</title>
+  <meta name="description" content="Visual identity for the Quoin suite: Quoin M, Quoin D and Quoin V.">
   <link rel="icon" href="brand/quion.svg" type="image/svg+xml">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -16,8 +16,8 @@
 
 <header class="hero wrap">
   <div class="hero-top">
-    <img src="brand/quion.svg" alt="Quion suite mark">
-    <span class="wordmark">Quion</span>
+    <img src="brand/quion.svg" alt="Quoin suite mark">
+    <span class="wordmark">Quoin</span>
   </div>
   <h1>Shows its <em>work.</em></h1>
   <p>Three workbenches for the three places logic hides in a workbook: queries, measures and macros. This board defines how they look. The roadmap is in <a href="PLAN.md">PLAN.md</a>.</p>
@@ -31,43 +31,43 @@
   <p>Every mark is the same tile with its bottom-right corner cut away. The app marks carry one letter and one pigment. The suite mark carries the Q, and its corner holds all three pigments.</p>
   <div class="marks" style="margin-top:28px">
     <article class="mark">
-      <img src="brand/quion.svg" alt="Quion suite mark on dark">
-      <h3>Quion</h3>
+      <img src="brand/quion.svg" alt="Quoin suite mark on dark">
+      <h3>Quoin</h3>
       <p>Suite. Use this version on dark surfaces.</p>
     </article>
     <article class="mark">
-      <img src="brand/quion-m.svg" alt="Quion M mark">
-      <h3>Quion M</h3>
+      <img src="brand/quion-m.svg" alt="Quoin M mark">
+      <h3>Quoin M</h3>
       <p>Power Query workbench. Malachite.</p>
     </article>
     <article class="mark">
-      <img src="brand/quion-d.svg" alt="Quion D mark">
-      <h3>Quion D</h3>
+      <img src="brand/quion-d.svg" alt="Quoin D mark">
+      <h3>Quoin D</h3>
       <p>DAX lab. Daffodil.</p>
     </article>
     <article class="mark">
-      <img src="brand/quion-v.svg" alt="Quion V mark">
-      <h3>Quion V</h3>
+      <img src="brand/quion-v.svg" alt="Quoin V mark">
+      <h3>Quoin V</h3>
       <p>VBA inspector and sandbox. Violet.</p>
     </article>
     <article class="mark on-paper">
-      <img src="brand/quion-ink.svg" alt="Quion suite mark on light">
-      <h3>Quion</h3>
+      <img src="brand/quion-ink.svg" alt="Quoin suite mark on light">
+      <h3>Quoin</h3>
       <p>Suite. Use this version on light surfaces.</p>
     </article>
     <article class="mark on-paper">
-      <img src="brand/quion-m.svg" alt="Quion M mark on light">
-      <h3>Quion M</h3>
+      <img src="brand/quion-m.svg" alt="Quoin M mark on light">
+      <h3>Quoin M</h3>
       <p>On paper the cut corner reads as an ink chip.</p>
     </article>
     <article class="mark on-paper">
-      <img src="brand/quion-d.svg" alt="Quion D mark on light">
-      <h3>Quion D</h3>
+      <img src="brand/quion-d.svg" alt="Quoin D mark on light">
+      <h3>Quoin D</h3>
       <p>Same file on both surfaces.</p>
     </article>
     <article class="mark on-paper">
-      <img src="brand/quion-v.svg" alt="Quion V mark on light">
-      <h3>Quion V</h3>
+      <img src="brand/quion-v.svg" alt="Quoin V mark on light">
+      <h3>Quoin V</h3>
       <p>Same file on both surfaces.</p>
     </article>
   </div>
@@ -116,9 +116,9 @@
   <h2>Same chrome, different pigment</h2>
   <p>The three apps share one shell from the kit. Only the accent, the mark and the pane contents change.</p>
   <div class="toggles" style="margin-top:24px">
-    <button type="button" data-group="app" data-set-app="m" aria-pressed="true">Quion M</button>
-    <button type="button" data-group="app" data-set-app="d" aria-pressed="false">Quion D</button>
-    <button type="button" data-group="app" data-set-app="v" aria-pressed="false">Quion V</button>
+    <button type="button" data-group="app" data-set-app="m" aria-pressed="true">Quoin M</button>
+    <button type="button" data-group="app" data-set-app="d" aria-pressed="false">Quoin D</button>
+    <button type="button" data-group="app" data-set-app="v" aria-pressed="false">Quoin V</button>
     <span class="gap"></span>
     <button type="button" data-group="theme" data-set-theme="dark" aria-pressed="true">Ink</button>
     <button type="button" data-group="theme" data-set-theme="light" aria-pressed="false">Paper</button>
@@ -127,7 +127,7 @@
   <div class="spec" id="spec" data-app="m" data-theme="dark">
     <div class="spec-bar">
       <img id="spec-mark" src="brand/quion-m.svg" alt="">
-      <b>Quion <span id="spec-letter">M</span></b>
+      <b>Quoin <span id="spec-letter">M</span></b>
       <span class="spec-file">sales-analysis.quion</span>
       <button type="button" class="q-btn q-cut">Run</button>
     </div>
@@ -183,7 +183,7 @@
       <ul>
         <li>No gradients, glass, glow or drop shadows.</li>
         <li>No blue-grey neutrals and no pill-shaped buttons.</li>
-        <li>No second accent inside an app. Malachite never appears in Quion D.</li>
+        <li>No second accent inside an app. Malachite never appears in Quoin D.</li>
         <li>No Cinnabar for anything except errors.</li>
         <li>No display face in dense panes.</li>
         <li>No Microsoft icons, ribbon layouts or product colours.</li>
@@ -195,7 +195,7 @@
 </main>
 
 <footer class="wrap">
-  Quion identity board. Roadmap and definitions of done: <a href="PLAN.md">PLAN.md</a>. Tokens: <a href="brand/tokens.css">brand/tokens.css</a>.
+  Quoin identity board. Roadmap and definitions of done: <a href="PLAN.md">PLAN.md</a>. Tokens: <a href="brand/tokens.css">brand/tokens.css</a>.
 </footer>
 
 <script src="js/board.js"></script>

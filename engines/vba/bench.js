@@ -17,7 +17,7 @@ export const observe = run =>
       }
 export async function makeTest(modules, module, procedure, book, run) {
   return {
-    format: 'quion-v-test@1',
+    format: 'quoin-v-test@1',
     module,
     procedure,
     source: await hash(modules),
@@ -31,7 +31,7 @@ export function readTest(text) {
     const f = JSON.parse(text),
       str = v => typeof v === 'string'
     if (
-      f.format !== 'quion-v-test@1' ||
+      !['quoin-v-test@1', 'quion-v-test@1'].includes(f.format) ||
       ![f.module, f.procedure, f.source, f.book.active].every(str) ||
       !f.expected ||
       typeof f.expected !== 'object'
@@ -53,7 +53,7 @@ export function readTest(text) {
     )
     return {...f, book: {active: f.book.active, sheets}}
   } catch {
-    throw Error('Not a valid Quion V test file')
+    throw Error('Not a valid Quoin V test file')
   }
 }
 export function mismatches(expected, actual) {

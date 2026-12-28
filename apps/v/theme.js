@@ -1,10 +1,10 @@
 ;(() => {
   const system = matchMedia('(prefers-color-scheme: dark)'),
-    key = 'quion.v.theme',
+    key = 'quoin.v.theme',
     root = document.documentElement
   let mode = 'system'
   try {
-    mode = localStorage.getItem(key) || mode
+    mode = localStorage.getItem(key) || localStorage.getItem('quion.v.theme') || mode
   } catch {}
   if (!['paper', 'ink'].includes(mode)) mode = 'system'
   function apply() {

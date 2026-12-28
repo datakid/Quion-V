@@ -1,4 +1,4 @@
-# Shared architecture · Quion Kit
+# Shared architecture · Quoin Kit
 
 **Proposed implementation, not approved.** Owner: M agent. D and V consume versioned interfaces, request changes via the owner, never fork. Read [Fable §§1–3,7–13](fable/PLAN.md), [board](fable/index.html.txt), [source audit](AUDIT.md), [trace and decisions](TRACE.md), [research](RESEARCH.md), [M](M.md), [D](DAX.md), [V](VBA.md). Baselines: [quion-M](https://github.com/datakid/quion-M) and [quion-D](https://github.com/datakid/quion-D).
 

@@ -1,4 +1,4 @@
-# Quion V · VBA inspector and sandbox
+# Quoin V · VBA inspector and sandbox
 
 **Draft · V agent.** Read [Fable §§2,3,6–13](fable/PLAN.md), [Kit](SHARED.md), [audit](AUDIT.md), [trace](TRACE.md), [research](RESEARCH.md) and [identity](fable/index.html.txt). Use `engines/vba` and `apps/v`. Separate from DAX; use frozen Kit rather than duplicating it. One approved milestone per change, cited tests and real CI counts, owner demo, then stop.
 

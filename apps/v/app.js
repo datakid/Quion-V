@@ -51,7 +51,7 @@ enhance(document.querySelector('header'))
 document.querySelector('kbd').textContent = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘ K' : 'Ctrl K'
 $('help').onclick = () =>
   modal(
-    'Quion V',
+    'Quoin V',
     `<p>VBA inspector and sandbox · Independent software, not affiliated with Microsoft.</p><p>Files stay in this tab. Source analysis is partial. No clean report guarantees safety. Workbook macros never run. Only a small language subset is simulated on request for sample or standalone code.</p><p>Standard Office protection fields are refused even on many unlocked workbooks. Use authorized unlocked exports. No forms, system access, formula recalculation or workbook write-back.</p><p>Ctrl / ⌘ K · Search project<br>Click a bound name to see definitions and references.</p>`
   )
 $('explore').onclick = () => document.body.classList.toggle('show')
@@ -575,7 +575,7 @@ $('export').onclick = () => {
         2
       )
     )
-    save(zipFiles(files, 16777216), 'quion-v-modules.zip')
+    save(zipFiles(files, 16777216), 'quoin-v-modules.zip')
   } catch (e) {
     notice(e.message)
   }

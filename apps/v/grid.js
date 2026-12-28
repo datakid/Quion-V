@@ -1,3 +1,4 @@
+import {calculate} from '../../engines/vba/calc.js'
 const letters = column =>
   (column > 26 ? letters(Math.floor((column - 1) / 26)) : '') + String.fromCharCode(65 + ((column - 1) % 26))
 const position = ref => {
@@ -10,7 +11,8 @@ const element = (tag, text, className) => {
   if (className) node.className = className
   return node
 }
-const shown = cell => {
+const shown = (cell, result = null) => {
+  if (result !== null) return String(result)
   if (cell.type === 'Uncached') return '=' + cell.formula
   if (typeof cell.value === 'boolean') return cell.value ? 'True' : 'False'
   return String(cell.value ?? '')
@@ -46,9 +48,10 @@ export function drawGrid(host, book, changes = [], pick) {
       for (let column = 1; column <= columns; column++) {
         const ref = letters(column) + row
         const cell = cells.get(ref)
-        const node = element('td', cell ? shown(cell) : '')
+        const result = changes.length && cell?.formula != null ? calculate(cells, ref) : null
+        const node = element('td', cell ? shown(cell, result) : '')
         node.dir = 'auto'
-        if (typeof cell?.value === 'number') node.className = 'number'
+        if (result !== null || typeof cell?.value === 'number') node.className = 'number'
         if (changed.has(name + '!' + ref)) node.classList.add('hit')
         if (cell && cell.type !== 'Empty')
           node.title = ref + ' · ' + (cell.formula != null ? '=' + cell.formula : shown(cell))

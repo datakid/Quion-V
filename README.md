@@ -33,7 +33,7 @@ Run a procedure in Sandbox, choose Save test, then Run test with that file to co
 
 ## Sandbox support
 
-Entry is a parameterless Sub in a standard, sheet or ThisWorkbook module. Excel tables are supported through ListObjects, DataBodyRange, ListColumns, ListRows.Add and FormulaR1C1. Unsupported code is refused or stops the run, with nothing written to the source file. No native equivalence is claimed.
+Entry is a parameterless Sub in a standard, sheet or ThisWorkbook module. Excel tables are supported through ListObjects, DataBodyRange, ListColumns, ListRows.Add and FormulaR1C1. Unsupported code is refused or stops the run, with nothing written to the source file. No native equivalence is claimed. Uploaded workbooks run on a virtual copy, with the active sheet picked from the grid; the file is never changed.
 
 - Procedures: Sub and Function, scalar ByRef/ByVal, array, Worksheet and single-cell Range parameters, module-qualified calls, Optional with literal defaults, recursion to 64 frames.
 - Flow: If, Select Case, For/Step, For Each, Do, While, Exit, GoTo, On Error, Resume, With.
@@ -49,7 +49,7 @@ Known differences from Excel:
 - Added sheets get the placeholder name New sheet N until renamed.
 - Writing text of whole digits to a cell stores a number and empty text clears it; other text is stored as typed, so decimals and dates written as text are not converted.
 - Sort orders text with English collation.
-- End(xlUp) does not consider hidden rows, and formulas are not recalculated.
+- End(xlUp) does not consider hidden rows. Formulas made of numbers, same-sheet references, + - * /, brackets and SUM are recalculated; any other formula read after a write stops the run.
 - Font, fill, border, number format, size and alignment assignments, AutoFit and ClearFormats are skipped and listed. Activating a range is refused, and Selection is unknown until the macro selects something.
 - MsgBox is recorded as output, and Application screen, event and alert flags are ignored.
 - Not supported: other object parameters and returns, methods, class lifecycle, multiple breakpoints and watch expressions.

@@ -594,7 +594,7 @@ await test('Formula is stored, filled relatively and never recalculated', async 
 })
 await test('reading an uncomputed formula stops the run', async () => {
   try {
-    await printed('Sub Main()\nRange("H1").Formula = "=1+1"\nDebug.Print Range("H1").Value\nEnd Sub')
+    await printed('Sub Main()\nRange("H1").Formula = "=NOW()"\nDebug.Print Range("H1").Value\nEnd Sub')
   } catch (e) {
     return String(e).includes('No formula cache')
   }
@@ -656,6 +656,16 @@ await test('sheet-module macro clears an Arabic table and refills R1C1 formulas'
   )
   const changed = result.diff.map(x => x.ref + (x.after.formula ? '=' + x.after.formula : '')).sort()
   return result.output[0].value === 4 && changed.join() === 'B3,B4,D3=B3-C3,D4=B4-C4'
+})
+await test('simple formulas recalculate after writes, others refuse', async () => {
+  const good = await printed(
+    'Sub Main()\nRange("H1") = 7\nRange("I1") = 2\nRange("J1").Formula = "=H1-I1"\nRange("K1").Formula = "=SUM(H1:J1)*2"\nDebug.Print Range("J1") & "," & Range("K1")\nRange("I1") = 3\nDebug.Print Range("J1")\nEnd Sub'
+  )
+  try {
+    await printed('Sub Main()\nRange("H1").Formula = "=LEN(1)"\nDebug.Print Range("H1")\nEnd Sub')
+  } catch (e) {
+    return good === '5,28,4' && String(e).includes('No formula cache')
+  }
 })
 log('Finished')
 results.dataset.finished = 'true'

@@ -1,3 +1,4 @@
+import {calculate} from './calc.js'
 export const empty = {type: 'Empty', value: null}
 export function address(row, col) {
   if (!Number.isInteger(row) || row < 1 || row > 1048576 || !Number.isInteger(col) || col < 1 || col > 16384)
@@ -29,7 +30,12 @@ export class VirtualBook {
     if (!cells) throw Error('Unknown sheet ' + name)
     const before = cells.get(ref) ?? empty
     if (!value) {
-      if (before.type === 'Uncached') throw Error('No formula cache: ' + ref)
+      if (before.formula != null && (before.type === 'Uncached' || this.history.length)) {
+        const result = calculate(cells, ref)
+        if (result !== null) return {type: 'Double', value: result}
+        if (before.type === 'Uncached') throw Error('No formula cache: ' + ref)
+        throw Error('Formula ' + ref + ' may be out of date and cannot be recalculated')
+      }
       return before.formula != null ? {value: before.value, type: before.type} : before
     }
     this.history.push({name, ref, before, after: value, span})

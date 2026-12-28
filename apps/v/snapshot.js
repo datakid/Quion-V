@@ -29,6 +29,7 @@ export function snapshot(parts) {
     sheets = new Map(),
     codeNames = new Map(),
     tables = [],
+    rtl = new Set(),
     strings = parts.has('xl/sharedStrings.xml')
       ? [...xml('xl/sharedStrings.xml').querySelectorAll('si')].map(s => s.textContent)
       : []
@@ -60,6 +61,10 @@ export function snapshot(parts) {
     }
     const name = s.getAttribute('name')
     sheets.set(name, cells)
+    const view = xml('xl/' + path)
+      .querySelector('sheetView')
+      ?.getAttribute('rightToLeft')
+    if (view === '1' || view === 'true') rtl.add(name)
     const codeName = xml('xl/' + path)
       .querySelector('sheetPr')
       ?.getAttribute('codeName')
@@ -81,5 +86,5 @@ export function snapshot(parts) {
       })
     }
   }
-  return {active: [...sheets.keys()][active], sheets, codeNames, tables}
+  return {active: [...sheets.keys()][active], sheets, codeNames, tables, rtl}
 }

@@ -283,9 +283,16 @@ function analysis() {
 function sandbox() {
   tools.innerHTML = `<div class="title">${icon('box')}Virtual workbook</div>`
   const book = project.book
-  view.innerHTML = `<div class="panel"><p>${project.path ? 'Workbook procedures are inspection-only.' : project.sample ? 'Synthetic fixture.' : 'Standalone source · blank virtual workbook.'} Explicit simulation only. No host access or recalculation. Every run starts with a fresh copy.</p><div class="line2"><select id="entry" aria-label="Procedure">${a.procs.map(d => `<option value="${d.id}" ${entry === d.id ? 'selected' : ''}>${esc(project.modules[d.mi].name + '.' + d.label)}</option>`).join('')}</select>${btn('check', 'list-checks', 'Preflight')}<button class="primary" id="simulate">${icon('play')}Simulate</button>${btn('step', 'step-forward', 'Step')}${btn('stop', 'square', 'Stop')}</div><div id="result" aria-live="polite"></div><h2>Snapshot${project.snapshotWarning ? ' unavailable' : ' · ' + esc(book.active) + ' (active)'}</h2><p>${esc(project.snapshotWarning || 'Sparse addresses · absent coordinates are blank. First 100 stored cells per sheet.')}</p><div id="grid"></div></div>`
+  view.innerHTML = `<div class="panel"><p>${project.path ? 'A virtual copy of your workbook. The file is never changed.' : project.sample ? 'Synthetic fixture.' : 'Standalone source · blank virtual workbook.'} Explicit simulation only. No host access or recalculation. Every run starts with a fresh copy.</p><div class="line2"><select id="entry" aria-label="Procedure">${a.procs.map(d => `<option value="${d.id}" ${entry === d.id ? 'selected' : ''}>${esc(project.modules[d.mi].name + '.' + d.label)}</option>`).join('')}</select>${btn('check', 'list-checks', 'Preflight')}<button class="primary" id="simulate">${icon('play')}Simulate</button>${btn('step', 'step-forward', 'Step')}${btn('stop', 'square', 'Stop')}</div><div id="result" aria-live="polite"></div><h2>Snapshot${project.snapshotWarning ? ' unavailable' : ' · ' + esc(book.active) + ' (active)'}</h2><p>${esc(project.snapshotWarning || 'Sparse addresses · absent coordinates are blank. First 100 stored cells per sheet.')}</p><div id="grid"></div></div>`
   enhance(view)
-  if (!project.snapshotWarning) drawGrid($('grid'), book)
+  let chosen
+  const workbook = () => withInputs({...book, active: chosen ?? book.active}, $('inputs')?.value ?? '')
+  const pick = name => {
+    chosen = name
+    paused = last = null
+    drawGrid($('grid'), {...book, active: name}, [], pick)
+  }
+  if (!project.snapshotWarning) drawGrid($('grid'), book, [], pick)
   view
     .querySelector('.line2')
     .insertAdjacentHTML(
@@ -325,9 +332,12 @@ function sandbox() {
       )
       .join('')}</tbody></table></div>${rows.length > 150 ? '<p>First 150 shown. Full list in run data.</p>' : ''}`
   function busy(value) {
-    $('check').disabled = $('simulate').disabled = $('step').disabled = value || !!project.path || entry == null
+    $('check').disabled =
+      $('simulate').disabled =
+      $('step').disabled =
+        value || !!project.snapshotWarning || entry == null
     $('stop').disabled = !value && !paused
-    $('loadtest').disabled = value || !!project.path
+    $('loadtest').disabled = value || !!project.snapshotWarning
     $('savetest').disabled = value || !last
   }
   $('check').onclick = async () => {
@@ -387,13 +397,13 @@ function sandbox() {
         id: entry,
         answers: dialogAnswers(),
         today: $('today').value.trim(),
-        snapshot: withInputs(book, $('inputs').value),
+        snapshot: workbook(),
         breakAt: step ? null : breakpoints(),
         after: paused?.steps ?? -1,
         pauseAt: step ? (paused?.steps ?? -1) + 1 : null
       })
       if (active !== ticket || !target.isConnected) return
-      if (!project.snapshotWarning) drawGrid($('grid'), withInputs(book, $('inputs').value), result.diff)
+      if (!project.snapshotWarning) drawGrid($('grid'), workbook(), result.diff, pick)
       paused = result.status === 'Paused' ? result : null
       last = paused ? null : {result}
       const summary = paused
@@ -414,6 +424,17 @@ function sandbox() {
       paused = null
       last = {error: String(e.message || e)}
       target.innerHTML = `<p>${esc(last.error)} · zero committed changes</p>${where(last.error)}`
+      if (/^No answer left for msgbox/.test(last.error)) {
+        target.insertAdjacentHTML(
+          'beforeend',
+          ['Yes', 'No'].map(x => `<button class="row" data-answer="${x}">Answer ${x} and run</button>`).join('')
+        )
+        for (const button of target.querySelectorAll('[data-answer]'))
+          button.onclick = () => {
+            $('answers').value = [$('answers').value, button.dataset.answer].filter(Boolean).join('|')
+            run(false)
+          }
+      }
       icons()
     } finally {
       if (active === ticket && target.isConnected) {
@@ -436,7 +457,7 @@ function sandbox() {
   $('savetest').onclick = async () => {
     const d = a.defs[entry],
       name = project.modules[d.mi].name,
-      test = await makeTest(project.modules, name, d.label, withInputs(book, $('inputs').value), last)
+      test = await makeTest(project.modules, name, d.label, workbook(), last)
     test.answers = dialogAnswers()
     test.today = $('today').value.trim()
     save(new Blob([JSON.stringify(test, null, 2)], {type: 'application/json'}), name + '.' + d.label + '.test.json')

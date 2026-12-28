@@ -607,7 +607,7 @@ export function createEvaluator({run, frame, limits, depth, invoke}) {
     }
     if (e.op === 'ask') {
       const answer = run.answers.shift()
-      if (answer === undefined) throw Error('No answer left for ' + e.kind)
+      if (answer === undefined) throw Error('No answer left for ' + e.kind + ': ' + text(read(e.prompt)))
       run.output.push(str(text(read(e.prompt)) + ' → ' + answer))
       if (e.kind === 'inputbox') return str(answer)
       const code = {ok: 1, cancel: 2, abort: 3, retry: 4, ignore: 5, yes: 6, no: 7}[answer.trim().toLowerCase()]

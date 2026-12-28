@@ -11,11 +11,11 @@ const element = (tag, text, className) => {
   return node
 }
 const shown = cell => {
-  if (cell.formula != null) return '=' + cell.formula
+  if (cell.type === 'Uncached') return '=' + cell.formula
   if (typeof cell.value === 'boolean') return cell.value ? 'True' : 'False'
   return String(cell.value ?? '')
 }
-export function drawGrid(host, book, changes = []) {
+export function drawGrid(host, book, changes = [], pick) {
   if (!host) return
   const sheets = new Map([...book.sheets].map(([name, cells]) => [name, new Map(cells)]))
   const changed = new Set()
@@ -50,19 +50,26 @@ export function drawGrid(host, book, changes = []) {
         node.dir = 'auto'
         if (typeof cell?.value === 'number') node.className = 'number'
         if (changed.has(name + '!' + ref)) node.classList.add('hit')
-        if (cell && cell.type !== 'Empty') node.title = ref + ' · ' + cell.type
+        if (cell && cell.type !== 'Empty')
+          node.title = ref + ' · ' + (cell.formula != null ? '=' + cell.formula : shown(cell))
         line.append(node)
       }
     }
+    frame.dir = book.rtl?.has(name) ? 'rtl' : 'ltr'
     frame.replaceChildren(table)
     note.textContent = lastRow > rows || lastColumn > columns ? 'Showing the first 100 rows and 26 columns.' : ''
   }
   for (const name of sheets.keys()) {
     const tab = element('button', name)
     tab.type = 'button'
-    tab.onclick = () => select(name)
+    tab.onclick = () => {
+      select(name)
+      pick?.(name)
+    }
     tabs.append(tab)
   }
   host.replaceChildren(tabs, frame, note)
   select(changes[0]?.name ?? book.active)
+  if (pick && book.sheets.size > 1)
+    host.prepend(element('p', 'Macros run with the sheet you pick here as the active sheet: ' + book.active))
 }

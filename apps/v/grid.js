@@ -11,6 +11,28 @@ const element = (tag, text, className) => {
   if (className) node.className = className
   return node
 }
+const quoted = text => {
+  const safe = /^[=+\-@\t\r]/.test(text) && !/^-?\d+(\.\d+)?$/.test(text) ? "'" + text : text
+  return /[",\r\n]/.test(safe) ? '"' + safe.replaceAll('"', '""') + '"' : safe
+}
+function download(name, cells, live) {
+  const used = [...cells].filter(([, cell]) => cell.type !== 'Empty').map(([ref]) => position(ref))
+  const rows = used.reduce((most, [row]) => Math.max(most, row), 0)
+  const columns = used.reduce((most, [, column]) => Math.max(most, column), 0)
+  if (rows * columns > 1000000) return
+  const lines = Array.from({length: rows}, (_, row) =>
+    Array.from({length: columns}, (_, column) => {
+      const ref = letters(column + 1) + (row + 1)
+      const cell = cells.get(ref)
+      return cell ? quoted(shown(cell, live && cell.formula != null ? calculate(cells, ref) : null)) : ''
+    }).join(',')
+  )
+  const link = element('a')
+  link.href = URL.createObjectURL(new Blob(['\ufeff' + lines.join('\r\n')], {type: 'text/csv'}))
+  link.download = name + '.csv'
+  link.click()
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000)
+}
 const shown = (cell, result = null) => {
   if (result !== null) return String(result)
   if (cell.type === 'Uncached') return '=' + cell.formula
@@ -29,7 +51,12 @@ export function drawGrid(host, book, changes = [], pick) {
   const tabs = element('div', undefined, 'gridTabs')
   const frame = element('div', undefined, 'gridFrame')
   const note = element('p')
+  const save = element('button', 'Download CSV', 'gridSave')
+  save.type = 'button'
+  let current
+  save.onclick = () => download(current, sheets.get(current) ?? new Map(), changes.length > 0)
   const select = name => {
+    current = name
     for (const tab of tabs.children) tab.setAttribute('aria-pressed', String(tab.textContent === name))
     const cells = sheets.get(name) ?? new Map()
     const used = [...cells.keys()].map(position)
@@ -40,7 +67,12 @@ export function drawGrid(host, book, changes = [], pick) {
     const table = element('table', undefined, 'grid')
     const header = table.createTHead().insertRow()
     header.append(element('th'))
-    for (let column = 1; column <= columns; column++) header.append(element('th', letters(column)))
+    for (let column = 1; column <= columns; column++) {
+      const head = element('th', letters(column))
+      const width = book.widths?.get(name)?.get(column)
+      if (width) head.style.minWidth = head.style.width = width + 'px'
+      header.append(head)
+    }
     const body = table.createTBody()
     for (let row = 1; row <= rows; row++) {
       const line = body.insertRow()
@@ -71,7 +103,7 @@ export function drawGrid(host, book, changes = [], pick) {
     }
     tabs.append(tab)
   }
-  host.replaceChildren(tabs, frame, note)
+  host.replaceChildren(tabs, frame, note, save)
   select(changes[0]?.name ?? book.active)
   if (pick && book.sheets.size > 1)
     host.prepend(element('p', 'Macros run with the sheet you pick here as the active sheet: ' + book.active))

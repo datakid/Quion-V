@@ -58,7 +58,7 @@ $('explore').onclick = () => document.body.classList.toggle('show')
 $('open').onclick = () => {
   modal(
     'Open file',
-    `<p>Select one workbook (.xlsm, .xlam, .xlsb) or one or more authorized source exports (.bas, .cls, .frm). Maximum 8 MiB.</p><p>Do not submit protected projects. If lock status cannot be verified, use unlocked exports.</p><h3>Source encoding</h3><select id="enc" aria-label="Source encoding"><option value="">Auto · ASCII or BOM</option><option>utf-8</option><option>windows-1252</option><option>shift_jis</option><option>utf-16le</option></select><input aria-label="Select workbook or source files" id="files" type="file" multiple accept=".xlsm,.xlam,.xlsb,.bas,.cls,.frm"><button class="primary" id="load">Inspect files</button><button id="reset">Open sample project</button>`
+    `<p>Select one workbook (.xlsm, .xlam, .xlsb) or one or more authorized source exports (.bas, .cls, .frm). Maximum 8 MiB.</p><p>Do not submit protected projects. If lock status cannot be verified, use unlocked exports.</p><h3>Source encoding</h3><select id="enc" aria-label="Source encoding"><option value="">Auto · ASCII or BOM</option><option>utf-8</option><option value="windows-1256">windows-1256 · Arabic</option><option>windows-1252</option><option>shift_jis</option><option>utf-16le</option></select><input aria-label="Select workbook or source files" id="files" type="file" multiple accept=".xlsm,.xlam,.xlsb,.bas,.cls,.frm"><button class="primary" id="load">Inspect files</button><button id="reset">Open sample project</button>`
   )
   $('load').onclick = () => {
     const files = [...$('files').files]

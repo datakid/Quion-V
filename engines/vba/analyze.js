@@ -6,7 +6,7 @@ const keywords = new Set(
 )
 export function lex(line) {
   const tokens = []
-  for (const m of line.matchAll(/'[^\n]*|"(?:[^"]|"")*"|[a-z_]\w*|\d+(?:\.\d+)?|<>|<=|>=|\S/gi)) {
+  for (const m of line.matchAll(/'[^\n]*|"(?:[^"]|"")*"|[\p{L}_][\p{L}\p{M}\p{N}_]*|\d+(?:\.\d+)?|<>|<=|>=|\S/giu)) {
     let text = m[0],
       k = key(text),
       type = keywords.has(k)
@@ -17,7 +17,7 @@ export function lex(line) {
             ? 'string'
             : /^\d/.test(k)
               ? 'number'
-              : /^\w/.test(k)
+              : /^[\p{L}_]/u.test(k)
                 ? 'id'
                 : 'op'
     if (k === 'rem' && (!tokens.length || tokens.at(-1).k === ':')) {

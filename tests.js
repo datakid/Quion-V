@@ -667,5 +667,12 @@ await test('simple formulas recalculate after writes, others refuse', async () =
     return good === '5,28,4' && String(e).includes('No formula cache')
   }
 })
+await test('Arabic names, strings and sheets', async () => {
+  const code =
+    'Sub Main()\nDim اسم As String, العدد As Long\nاسم = "طلاب"\nالعدد = 5\nRange("H1").Value = اسم & " " & العدد\nDebug.Print Range("H1") & Len(اسم)\nEnd Sub'
+  const file = new File(['\ufeffAttribute VB_Name = "Demo"\n' + code], 'demo.bas')
+  const {modules} = await extract([file])
+  return (await run(modules)).output[0].value === 'طلاب 54'
+})
 log('Finished')
 results.dataset.finished = 'true'

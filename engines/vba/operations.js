@@ -29,9 +29,13 @@ export function createOperations({run, frame, limits, code, flow, evaluator}) {
     deleteRows,
     read
   } = evaluator
+  const whole = range => {
+    if (range.list) throw Error('Unsupported use of SpecialCells')
+    return range
+  }
   const operations = {
     clip(c) {
-      run.clipboard = resolve(c.source)
+      run.clipboard = whole(resolve(c.source))
     },
     pastevalues(c) {
       const source = run.clipboard
@@ -181,7 +185,7 @@ export function createOperations({run, frame, limits, code, flow, evaluator}) {
     },
     copy(c) {
       {
-        const source = resolve(c.source),
+        const source = whole(resolve(c.source)),
           target = resolve(c.target),
           from = source.refs ?? [source.ref],
           [, w] = source.shape?.split('x').map(Number) ?? [1, 1]

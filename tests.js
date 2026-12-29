@@ -687,5 +687,13 @@ await test('paste values only carries results, not formulas', async () =>
   (await printed(
     'Sub Main()\nRange("H1") = 10\nRange("I1") = 4\nRange("J1").Formula = "=H1-I1"\nRange("J1").Copy\nRange("H1").PasteSpecial Paste:=xlPasteValues\nApplication.CutCopyMode = False\nDebug.Print Range("H1") & "," & Range("H1").HasFormula & "," & Range("J1")\nEnd Sub'
   )) === '6,False,2')
+await test('SpecialCells clears inputs only; hidden and protect are listed', async () => {
+  const result = await run(
+    await source(
+      'Sub Main()\nRange("H1") = 1\nRange("H2").Formula = "=H1+1"\nRange("H3") = 3\nDebug.Print Range("H1:H4").SpecialCells(xlCellTypeConstants).Count\nRange("H1:H4").SpecialCells(xlCellTypeConstants).ClearContents\nDebug.Print Range("H2").HasFormula & IsEmpty(Range("H1")) & IsEmpty(Range("H3"))\nRows(2).Hidden = (1 = 1)\nActiveSheet.Unprotect "x"\nOn Error Resume Next\nRange("H5:H6").SpecialCells(xlCellTypeConstants).ClearContents\nDebug.Print Err.Number\nEnd Sub'
+    )
+  )
+  return result.output.map(x => x.value).join() === '2,TrueTrueTrue,1004' && result.skipped.length === 2
+})
 log('Finished')
 results.dataset.finished = 'true'

@@ -82,7 +82,23 @@ export function createEvaluator({run, frame, limits, depth, invoke}) {
     }
     return block(address(1, from) + ':' + address(last, to))
   }
+  function chosen(e) {
+    const found = resolve({...e, special: null}, true)
+    const name = found.sheet ?? book.active
+    const cells = book.sheets.get(name)
+    const refs = found.refs ?? [found.ref]
+    if (!cells || refs.length < 2) throw Error('Unsupported SpecialCells on a single cell')
+    const refsKept = refs.filter(ref => {
+      const cell = cells.get(ref)
+      const filled = cell && (cell.type !== 'Empty' || cell.formula != null)
+      if (e.special === 'xlcelltypeblanks') return !filled
+      return filled && (cell.formula != null) === (e.special === 'xlcelltypeformulas')
+    })
+    if (!refsKept.length) fault(1004)
+    return {...found, special: null, list: true, shape: '0x0', ref: refsKept[0], refs: refsKept}
+  }
   function resolve(e, clip) {
+    if (e.special) return chosen(e)
     if (e.op === 'member') return e
     if (
       !(e.row || e.end || e.region || e.offset || e.resize || e.dyn || e.sheetVar || e.sheetExpr || e.selected || e.own)
@@ -569,6 +585,10 @@ export function createEvaluator({run, frame, limits, depth, invoke}) {
       return account(str(line))
     }
     if (e.op === 'extent') {
+      if (e.range.special) {
+        if (e.what !== 'count') throw Error('Unsupported SpecialCells property')
+        return num(chosen(e.range).refs.length)
+      }
       const [h, w] = resolve(e.range).shape?.split('x').map(Number) ?? [1, 1]
       return num(e.what === 'rows' ? h : e.what === 'columns' ? w : h * w)
     }

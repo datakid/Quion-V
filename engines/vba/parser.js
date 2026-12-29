@@ -323,6 +323,14 @@ export function createParser({a, modules, p, r, t, slots, code, graph, bad, comp
       need(')')
       resize = [h, w]
     }
+    let special
+    if (peek() === '.' && t[cursor.i + 1]?.k === 'specialcells') {
+      cursor.i += 2
+      need('(')
+      special = next()?.k
+      if (!['xlcelltypeconstants', 'xlcelltypeblanks', 'xlcelltypeformulas'].includes(special)) bad(r, t[0])
+      need(')')
+    }
     const moved = end || region || offset || resize
     if (region && (offset || resize)) bad(r, t[0])
     if (refs && (end || region)) bad(r, t[0])
@@ -345,6 +353,7 @@ export function createParser({a, modules, p, r, t, slots, code, graph, bad, comp
       dyn,
       end,
       region,
+      special,
       offset,
       resize,
       refs,
@@ -381,6 +390,7 @@ export function createParser({a, modules, p, r, t, slots, code, graph, bad, comp
       selected,
       end,
       region,
+      special,
       resize,
       sheet,
       sheetVar,
@@ -410,6 +420,7 @@ export function createParser({a, modules, p, r, t, slots, code, graph, bad, comp
       'clear',
       'resize',
       'currentregion',
+      'specialcells',
       'font',
       'interior',
       'formula',

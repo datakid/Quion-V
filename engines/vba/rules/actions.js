@@ -33,8 +33,20 @@ export function actionsRules(context) {
       return true
     const code = modules.some(m => m.kind === 'Document' && m.name.toLowerCase() === t[0].k)
     const hosted = host.includes(t[0].k) || code || slots.get(t[0].k)?.kind === 'sheet'
-    const outside = ['printout', 'printpreview', 'exportasfixedformat', 'saveas', 'savecopyas', 'pagesetup']
+    const outside = [
+      'protect',
+      'unprotect',
+      'printout',
+      'printpreview',
+      'exportasfixedformat',
+      'saveas',
+      'savecopyas',
+      'pagesetup'
+    ]
     if (hosted && t.some((x, j) => x.k === '.' && outside.includes(t[j + 1]?.k))) return true
+    const hides = t.findIndex((x, j) => x.k === 'hidden' && t[j - 1]?.k === '.' && t[j + 1]?.k === '=')
+    if ((hosted || ['rows', 'columns'].includes(t[0].k)) && hides > 0)
+      return !t.some(x => ['sub', 'function'].includes(a.defs[x.def]?.kind))
     if (![...host, 'columns', 'rows'].includes(t[0].k) && slots.get(t[0].k)?.kind !== 'range') return false
     let depth = 0,
       equals = -1,

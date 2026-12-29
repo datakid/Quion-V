@@ -199,7 +199,7 @@ await test('If inside For', async () =>
   ).output[0].value === 8)
 await test('unbalanced If refuses', async () => !!(await check(await fixture('If True Then\nDebug.Print 1'))).refusal)
 const source = async code =>
-  (await extract([new File(['Attribute VB_Name = "Demo"\nOption Explicit\n' + code], 'demo.bas')])).modules
+  (await extract([new File(['\ufeffAttribute VB_Name = "Demo"\nOption Explicit\n' + code], 'demo.bas')])).modules
 const printed = async code => (await run(await source(code))).output.map(x => x.value).join()
 await test('ByRef, ByVal and forced copy', async () =>
   (await printed(
@@ -629,7 +629,7 @@ await test('password, protection flag, hidden or unreadable projects stay refuse
   ].every(isLocked))
 await test('sheet-module macro clears an Arabic table and refills R1C1 formulas', async () => {
   const [module] = await source(
-    'Sub Fix()\nDim tbl As ListObject\nOn Error Resume Next\nSet tbl = ActiveSheet.ListObjects("student")\nOn Error GoTo 0\nIf tbl Is Nothing Then Exit Sub\nIf tbl.DataBodyRange Is Nothing Then tbl.ListRows.Add\nDebug.Print tbl.ListColumns.Count\ntbl.ListColumns(2).DataBodyRange.ClearContents\ntbl.ListColumns(4).DataBodyRange.FormulaR1C1 = "=RC[-2]-RC[-1]"\nDebug.Print Range("B3").Value\nEnd Sub'
+    'Sub Fix()\nDim tbl As ListObject\nOn Error Resume Next\nSet tbl = ActiveSheet.ListObjects("student")\nOn Error GoTo 0\nIf tbl Is Nothing Then Exit Sub\nIf tbl.DataBodyRange Is Nothing Then tbl.ListRows.Add\nDebug.Print tbl.ListColumns.Count\ntbl.ListColumns("الرصيد").DataBodyRange.ClearContents\ntbl.ListColumns(2).DataBodyRange.ClearContents\ntbl.ListColumns(4).DataBodyRange.FormulaR1C1 = "=RC[-2]-RC[-1]"\nDebug.Print Range("B3").Value\nEnd Sub'
   )
   const value = {type: 'Double', value: 5}
   const snapshot = {
@@ -638,6 +638,7 @@ await test('sheet-module macro clears an Arabic table and refills R1C1 formulas'
       [
         'طلاب',
         new Map([
+          ['B2', {type: 'String', value: 'الرصيد'}],
           ['B3', value],
           ['B4', value],
           ['C3', value]
@@ -682,5 +683,9 @@ await test('monthly rollover: copy a sheet, rename it, skip printing', async () 
   )
   return result.output[0].value === '32' && result.skipped.length === 3
 })
+await test('paste values only carries results, not formulas', async () =>
+  (await printed(
+    'Sub Main()\nRange("H1") = 10\nRange("I1") = 4\nRange("J1").Formula = "=H1-I1"\nRange("J1").Copy\nRange("H1").PasteSpecial Paste:=xlPasteValues\nApplication.CutCopyMode = False\nDebug.Print Range("H1") & "," & Range("H1").HasFormula & "," & Range("J1")\nEnd Sub'
+  )) === '6,False,2')
 log('Finished')
 results.dataset.finished = 'true'

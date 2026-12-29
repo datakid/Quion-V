@@ -145,7 +145,18 @@ export function createEvaluator({run, frame, limits, depth, invoke}) {
       const first = top + table.header
       const last = bottom - table.totals
       if (last < first) fault(91)
-      const at = use === 'column' ? read(e.column).value : null
+      let at = use === 'column' ? read(e.column).value : null
+      if (typeof at === 'string') {
+        const cells = book.sheets.get(table.sheet)
+        const wanted = at.toLowerCase()
+        const found = table.header
+          ? Array.from({length: right - left + 1}, (_, k) => cells.get(address(top, left + k))?.value).findIndex(
+              value => String(value ?? '').toLowerCase() === wanted
+            )
+          : -1
+        if (found < 0) fault(9)
+        at = found + 1
+      }
       if (at !== null && (!Number.isInteger(at) || at < 1 || left + at - 1 > right)) fault(9)
       const from = address(first, at === null ? left : left + at - 1)
       const to = address(last, at === null ? right : left + at - 1)

@@ -74,7 +74,7 @@ export function actionsRules(context) {
       else if (
         !depth &&
         x.k === '.' &&
-        ['copy', 'delete', 'insert', 'sort', 'find', 'select', 'activate'].includes(t[j + 1]?.k)
+        ['copy', 'delete', 'insert', 'sort', 'find', 'select', 'activate', 'pastespecial'].includes(t[j + 1]?.k)
       )
         return t[j + 1].k
     }
@@ -175,6 +175,22 @@ export function actionsRules(context) {
       }
     },
     {
+      name: 'paste-values',
+      when: () => method === 'pastespecial',
+      run: () => {
+        if (!isCell()) bad(r, t[0])
+        const target = cell(true)
+        need('.')
+        need('pastespecial')
+        if (take('paste')) {
+          need(':')
+          need('=')
+        }
+        need('xlpastevalues')
+        emit('pastevalues', {target})
+      }
+    },
+    {
       name: 'range-copy',
       when: () => method === 'copy',
       run: () => {
@@ -182,6 +198,7 @@ export function actionsRules(context) {
         const source = cell(true)
         need('.')
         need('copy')
+        if (!peek()) return emit('clip', {source})
         if (take('destination')) {
           need(':')
           need('=')

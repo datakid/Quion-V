@@ -30,6 +30,25 @@ export function createOperations({run, frame, limits, code, flow, evaluator}) {
     read
   } = evaluator
   const operations = {
+    clip(c) {
+      run.clipboard = resolve(c.source)
+    },
+    pastevalues(c) {
+      const source = run.clipboard
+      if (!source) fault(1004)
+      const target = resolve(c.target)
+      const [h, w] = source.shape?.split('x').map(Number) ?? [1, 1]
+      if (target.refs?.length > 1 && target.shape !== source.shape) throw Error('Unsupported paste shape')
+      const values = (source.refs ?? [source.ref]).map(ref => {
+        const {type, value} = book.cell(source.sheet ?? book.active, ref, undefined, run.current)
+        return account({type, value})
+      })
+      const [top, left] = split(target.ref)
+      if (values.length !== h * w) throw Error('Unsupported paste shape')
+      values.forEach((v, k) =>
+        book.cell(target.sheet ?? book.active, address(top + Math.floor(k / w), left + (k % w)), v, run.current)
+      )
+    },
     copysheet(c) {
       const from = sheetNamed(sheetByKey(read(c.source)))
       const target = sheetNamed(sheetByKey(read(c.target)))

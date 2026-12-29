@@ -7,11 +7,34 @@ export function literalToken(x) {
   )
 }
 export function actionsRules(context) {
-  const {code, next, t, r, cursor, host, slots, a, take, need, literal, bad, peek, cell, withs, emit, isCell, expr} =
-    context
+  const {
+    t,
+    r,
+    bad,
+    emit,
+    slots,
+    cursor,
+    need,
+    take,
+    peek,
+    next,
+    expr,
+    modules,
+    code,
+    host,
+    a,
+    literal,
+    cell,
+    withs,
+    isCell
+  } = context
   function formatting() {
     if (t.length === 3 && ['thisworkbook', 'activeworkbook'].includes(t[0].k) && t[1].k === '.' && t[2].k === 'save')
       return true
+    const code = modules.some(m => m.kind === 'Document' && m.name.toLowerCase() === t[0].k)
+    const hosted = host.includes(t[0].k) || code || slots.get(t[0].k)?.kind === 'sheet'
+    const outside = ['printout', 'printpreview', 'exportasfixedformat', 'saveas', 'savecopyas', 'pagesetup']
+    if (hosted && t.some((x, j) => x.k === '.' && outside.includes(t[j + 1]?.k))) return true
     if (![...host, 'columns', 'rows'].includes(t[0].k) && slots.get(t[0].k)?.kind !== 'range') return false
     let depth = 0,
       equals = -1,
@@ -87,6 +110,37 @@ export function actionsRules(context) {
     emit('setrange', {name, range})
     return [{...t[1], k: name, text: name, type: 'id', def: undefined}, ...tail]
   }
+  function sheetOnly() {
+    const at = t.findIndex((x, j) => x.k === 'copy' && t[j - 1]?.k === '.') - 1
+    if (at < 1) return false
+    const first = t[0].k
+    if (at === 1)
+      return (
+        first === 'activesheet' ||
+        slots.get(first)?.kind === 'sheet' ||
+        modules.some(m => m.kind === 'Document' && m.name.toLowerCase() === first)
+      )
+    if (!['worksheets', 'sheets'].includes(first) || t[1]?.k !== '(' || t[at - 1].k !== ')') return false
+    let depth = 0
+    return t.slice(1, at).every((x, j, all) => {
+      depth += x.k === '(' ? 1 : x.k === ')' ? -1 : 0
+      return depth > 0 || j === all.length - 1
+    })
+  }
+  function sheetReference() {
+    if (take('activesheet')) return {op: 'sheetname'}
+    if (take('worksheets') || take('sheets')) {
+      need('(')
+      const key = expr()
+      need(')')
+      return key
+    }
+    if (slots.get(peek())?.kind === 'sheet') return {op: 'sheetname', sheet: next().k}
+    const code = modules.find(m => m.kind === 'Document' && m.name.toLowerCase() === peek())
+    if (!code) bad(r, t[cursor.i] ?? t[0])
+    cursor.i++
+    return {op: 'codesheet', name: code.name}
+  }
   return [
     {
       name: 'with',
@@ -104,6 +158,20 @@ export function actionsRules(context) {
       run: () => {
         cursor.i = t.length
         emit('skip', {})
+      }
+    },
+    {
+      name: 'sheet-copy',
+      when: () => method === 'copy' && sheetOnly(),
+      run: () => {
+        const source = sheetReference()
+        need('.')
+        need('copy')
+        const side = next()?.k
+        if (side !== 'after' && side !== 'before') bad(r, t[0])
+        need(':')
+        need('=')
+        emit('copysheet', {source, target: sheetReference(), after: side === 'after'})
       }
     },
     {

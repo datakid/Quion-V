@@ -569,6 +569,11 @@ export function createEvaluator({run, frame, limits, depth, invoke}) {
         ? str((e.absolute[1] ? '$' : '') + c + (e.absolute[0] ? '$' : '') + n)
         : num(e.what === 'row' ? +n : [...c].reduce((a, x) => 26 * a + x.charCodeAt(0) - 64, 0))
     }
+    if (e.op === 'codesheet') {
+      const sheet = run.codeNames.get(e.name.toLowerCase())
+      if (!sheet) fault(9)
+      return str(sheet)
+    }
     if (e.op === 'sheetname') {
       const name = e.sheet ? frame.get(e.sheet).values[0] : book.active
       if (name == null) throw Error('Unsupported unset worksheet')

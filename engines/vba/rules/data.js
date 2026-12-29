@@ -54,10 +54,13 @@ export function dataRules(context) {
     },
     {
       name: 'sheet-rename',
-      when: () => slots.get(peek())?.kind === 'sheet' && t[cursor.i + 2]?.k === 'name' && t[cursor.i + 3]?.k === '=',
+      when: () =>
+        (peek() === 'activesheet' || slots.get(peek())?.kind === 'sheet') &&
+        t[cursor.i + 2]?.k === 'name' &&
+        t[cursor.i + 3]?.k === '=',
       run: () => {
-        const name = next().k
-        cursor.i += 3
+        const name = peek() === 'activesheet' ? undefined : peek()
+        cursor.i += 4
         emit('rename', {name, value: expr()})
       }
     },

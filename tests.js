@@ -674,5 +674,13 @@ await test('Arabic names, strings and sheets', async () => {
   const {modules} = await extract([file])
   return (await run(modules)).output[0].value === 'طلاب 54'
 })
+await test('monthly rollover: copy a sheet, rename it, skip printing', async () => {
+  const result = await run(
+    await source(
+      'Sub Main()\nRange("H1") = 3\nActiveSheet.Copy After:=Sheets(Sheets.Count)\nActiveSheet.Name = "New month"\nDebug.Print Worksheets("New month").Range("H1") & Sheets.Count\nActiveSheet.PrintOut\nThisWorkbook.SaveAs "x.xlsm"\nActiveSheet.PageSetup.Orientation = 2\nEnd Sub'
+    )
+  )
+  return result.output[0].value === '32' && result.skipped.length === 3
+})
 log('Finished')
 results.dataset.finished = 'true'

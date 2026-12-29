@@ -30,6 +30,24 @@ export function createOperations({run, frame, limits, code, flow, evaluator}) {
     read
   } = evaluator
   const operations = {
+    copysheet(c) {
+      const from = sheetNamed(sheetByKey(read(c.source)))
+      const target = sheetNamed(sheetByKey(read(c.target)))
+      let n = 2
+      while (book.sheets.has(`${from} (${n})`)) n++
+      const copyName = `${from} (${n})`
+      if (copyName.length > 31) throw Error('Unsupported copy of a sheet with a long name')
+      const cells = [...book.sheets.get(from)]
+      const order = [...book.sheets]
+      const at = order.findIndex(([name]) => name === target) + (c.after ? 1 : 0)
+      order.splice(at, 0, [copyName, new Map()])
+      book.sheets.clear()
+      for (const [name, content] of order) book.sheets.set(name, content)
+      for (const [ref, value] of cells) book.cell(copyName, ref, account({...value}), run.current)
+      run.added.add(copyName)
+      run.selection = null
+      book.active = copyName
+    },
     settable: findTable,
     addrow: addTableRow,
     activate(c) {

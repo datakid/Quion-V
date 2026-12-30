@@ -19,3 +19,4 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - run: node scripts/test.mjs
       - run: node scripts/fuzz.mjs
+      - run: node scripts/excel-check.mjs && git diff --exit-code excel

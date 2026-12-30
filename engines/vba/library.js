@@ -19,6 +19,8 @@ export const functions = {
   isnumeric: [1, 1],
   instr: [2, 3],
   replace: [3, 3],
+  chrw: [1, 1],
+  ascw: [1, 1],
   instrrev: [2, 2],
   sgn: [1, 1],
   choose: [2, 30],
@@ -147,6 +149,15 @@ export function apply(account, name, [v, ...rest]) {
       )
     )
   }
+  if (name === 'chrw') {
+    if (!Number.isInteger(v.value) || v.value < -32768 || v.value > 65535) fault(5)
+    return str(String.fromCharCode(v.value & 65535))
+  }
+  if (name === 'ascw') {
+    if (v.type !== 'String' || !v.value) fault(5)
+    const code = v.value.charCodeAt(0)
+    return num(code > 32767 ? code - 65536 : code)
+  }
   if (name === 'iserror') return val('Boolean', v.type === 'Error')
   if (Object.hasOwn(dateFunctions, name)) return dateFunctions[name]([v, ...rest])
   if (name === 'format' && dateMasks.includes(rest[0].value)) return formatDate(v, rest[0].value)
@@ -241,7 +252,8 @@ export function apply(account, name, [v, ...rest]) {
   if (v.type === 'Error') fault(13)
   if (Object.hasOwn(numeric, name)) {
     if (typeof v.value !== 'number') throw Error('Unsupported argument to ' + name)
-    return num(numeric[name](v.value))
+    const result = numeric[name](v.value)
+    return name === 'clng' ? val('Long', result) : name === 'cint' ? val('Integer', result) : num(result)
   }
   if (v.type !== 'String' && v.type !== 'Empty' && (name === 'len' || !['number', 'boolean'].includes(typeof v.value)))
     throw Error('Unsupported argument to ' + name)

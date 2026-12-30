@@ -53,3 +53,7 @@ Known differences from Excel:
 - Font, fill, border, number format, size and alignment assignments, AutoFit and ClearFormats are skipped and listed. Activating a range is refused, and Selection is unknown until the macro selects something.
 - MsgBox is recorded as output, and Application screen, event and alert flags are ignored.
 - Not supported: other object parameters and returns, methods, class lifecycle, multiple breakpoints and watch expressions.
+
+## Checking against Excel
+
+Import `excel/QuoinCheck.bas` into a blank workbook saved as .xlsm and run `QuoinCheck`. It runs each case in Excel, compares the result with the sandbox answer and lists the differences on a new sheet. Regenerate the file with `node scripts/excel-check.mjs`. Format cases assume English number separators.

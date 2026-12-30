@@ -184,9 +184,16 @@ export function compile(modules, id, a = analyze(modules), graph = new Map()) {
       if (
         t[0].k === 'application' &&
         t[1]?.k === '.' &&
-        ['screenupdating', 'enableevents', 'displayalerts', 'calculation', 'statusbar', 'cutcopymode'].includes(
-          t[2]?.k
-        ) &&
+        [
+          'screenupdating',
+          'enableevents',
+          'displayalerts',
+          'calculation',
+          'statusbar',
+          'cutcopymode',
+          'displayfullscreen',
+          'displaystatusbar'
+        ].includes(t[2]?.k) &&
         t[3]?.k === '=' &&
         t.length === 5 &&
         (['true', 'false'].includes(t[4].k) || /^xl[a-z]+$/.test(t[4].k) || t[4].text.startsWith('"'))

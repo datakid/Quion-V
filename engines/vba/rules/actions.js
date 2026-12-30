@@ -31,9 +31,16 @@ export function actionsRules(context) {
   function formatting() {
     if (t.length === 3 && ['thisworkbook', 'activeworkbook'].includes(t[0].k) && t[1].k === '.' && t[2].k === 'save')
       return true
+    if (t[0].k === 'activewindow' && t[1]?.k === '.')
+      return !t.some(x => ['sub', 'function'].includes(a.defs[x.def]?.kind))
     const code = modules.some(m => m.kind === 'Document' && m.name.toLowerCase() === t[0].k)
     const hosted = host.includes(t[0].k) || code || slots.get(t[0].k)?.kind === 'sheet'
     const outside = [
+      'autofilter',
+      'autofiltermode',
+      'showalldata',
+      'validation',
+      'formatconditions',
       'protect',
       'unprotect',
       'printout',

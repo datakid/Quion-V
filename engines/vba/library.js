@@ -1,4 +1,4 @@
-import {dateFunctions, formatDate} from './dates.js'
+import {dateFunctions, formatDate, dateMasks} from './dates.js'
 import {val, fault, text, bank, truth, num, str} from './values.js'
 export const functions = {
   len: [1, 1],
@@ -149,7 +149,7 @@ export function apply(account, name, [v, ...rest]) {
   }
   if (name === 'iserror') return val('Boolean', v.type === 'Error')
   if (Object.hasOwn(dateFunctions, name)) return dateFunctions[name]([v, ...rest])
-  if (name === 'format' && rest[0].value === 'yyyy-mm-dd') return formatDate(v)
+  if (name === 'format' && dateMasks.includes(rest[0].value)) return formatDate(v, rest[0].value)
   if (name === 'string') {
     if (!Number.isInteger(v.value) || v.value < 0 || v.value > 100000 || !rest[0].value) fault(5)
     return account(str(String(rest[0].value)[0].repeat(v.value)))

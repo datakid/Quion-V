@@ -699,5 +699,13 @@ await test('typed variables pass to untyped parameters by reference', async () =
   (await printed(
     'Sub Main()\nDim n As Long\nn = 4\nTwice n\nDebug.Print n\nEnd Sub\nSub Twice(x)\nx = x * 2\nDebug.Print TypeName(x)\nEnd Sub'
   )) === 'Long,8')
+await test('screen-only actions are listed and date masks format', async () => {
+  const result = await run(
+    await source(
+      'Sub Main()\nRange("A1:C1").AutoFilter Field:=1, Criteria1:="x"\nActiveWindow.FreezePanes = True\nRange("B2").Validation.Delete\nActiveSheet.AutoFilterMode = False\nRange("A1").FormatConditions.Delete\nDebug.Print Format(DateSerial(2026, 3, 5), "dd-mm-yyyy") & " " & Format(DateSerial(2026, 3, 5), "yyyymm")\nEnd Sub'
+    )
+  )
+  return result.output[0].value === '05-03-2026 202603' && result.skipped.length === 5
+})
 log('Finished')
 results.dataset.finished = 'true'

@@ -32,4 +32,8 @@ export const dateFunctions = {
     return num(Math.floor(serial(to)) - Math.floor(serial(from)))
   }
 }
-export const formatDate = value => str(calendar(value).toISOString().slice(0, 10))
+export const dateMasks = ['yyyy-mm-dd', 'yyyy-mm', 'yyyy', 'yyyymm', 'yyyymmdd', 'yyyy_mm_dd', 'dd-mm-yyyy', 'mm-yyyy']
+export function formatDate(value, mask) {
+  const [year, month, day] = calendar(value).toISOString().slice(0, 10).split('-')
+  return str(mask.replace('yyyy', year).replace('mm', month).replace('dd', day))
+}

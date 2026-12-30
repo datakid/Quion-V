@@ -98,7 +98,8 @@ export function createParser({a, modules, p, r, t, slots, code, graph, bad, comp
       }
       const e = expr(),
         ref = param.byRef && !forced && e.op === 'local' && !slots.get(e.name).const
-      if (ref && (e.field || slots.get(e.name).kind !== param.kind)) bad(r, t[cursor.i - 1])
+      if (ref && (e.field || (param.kind !== 'variant' && slots.get(e.name).kind !== param.kind)))
+        bad(r, t[cursor.i - 1])
       place({e, ref, ...param})
     }
     if (bare) {

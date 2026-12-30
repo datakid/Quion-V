@@ -695,5 +695,9 @@ await test('SpecialCells clears inputs only; hidden and protect are listed', asy
   )
   return result.output.map(x => x.value).join() === '2,TrueTrueTrue,1004' && result.skipped.length === 2
 })
+await test('typed variables pass to untyped parameters by reference', async () =>
+  (await printed(
+    'Sub Main()\nDim n As Long\nn = 4\nTwice n\nDebug.Print n\nEnd Sub\nSub Twice(x)\nx = x * 2\nDebug.Print TypeName(x)\nEnd Sub'
+  )) === 'Long,8')
 log('Finished')
 results.dataset.finished = 'true'

@@ -258,7 +258,7 @@ export function createEvaluator({run, frame, limits, depth, invoke}) {
         if (a.kind === 'sheet') return [a.name, {kind: 'sheet', values: [sheetNamed(a.sheetName)]}]
         if (a.ref) {
           const [s, base] = at(a.e)
-          return [a.name, {kind: a.kind, values: s.values, base, lo: 0}]
+          return [a.name, {kind: s.kind, values: s.values, base, lo: 0}]
         }
         return [a.name, {kind: a.kind, values: [cast(a.kind, account(read(a.e)))], lo: 0}]
       }),

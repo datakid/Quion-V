@@ -70,10 +70,48 @@ Range("B2:B5").SpecialCells(xlCellTypeConstants).Count
 `
   .trim()
   .split('\n')
+const declarations =
+  'Dim n As Long, i As Integer, a() As Long, col As New Collection, d As Object, s As String, parts As Variant'
+const scenario = (statements, expression) => ({statements: statements.split(' : '), expression})
+const failing = statement => scenario('Err.Clear : ' + statement, 'Err.Number')
+const scenarios = [
+  failing('n = 1 / 0'),
+  failing('ReDim a(2) : n = a(5)'),
+  failing('i = 200 : n = i * i'),
+  failing('n = "abc" + 1'),
+  failing('n = WorksheetFunction.Match("zzz", Range("A2:A5"), 0)'),
+  failing('Set d = CreateObject("Scripting.Dictionary") : d.Add "k", 1 : d.Add "k", 2'),
+  failing('col.Add 1 : n = col(3)'),
+  failing('Err.Raise 513, , "bad"'),
+  scenario('n = 0 : For i = 10 To 1 Step -3 : n = n + i : Next', 'n & "," & i'),
+  scenario('ReDim a(3) : a(3) = 9 : ReDim Preserve a(5)', 'a(3) & "," & UBound(a)'),
+  scenario('parts = Split("a,b,c", ",") : s = Join(parts, "|")', 's'),
+  scenario('n = Range("Z9").Value', 'n'),
+  scenario('s = 2.5', 's'),
+  scenario('n = 3.5', 'n'),
+  scenario('Range("F1").Value = "1.5"', 'TypeName(Range("F1").Value)'),
+  scenario('Range("F2").Value = "TRUE"', 'TypeName(Range("F2").Value)'),
+  scenario('Range("F3").Value = " 5 "', 'TypeName(Range("F3").Value)'),
+  scenario('Range("F4").Value = "007"', 'Range("F4").Value'),
+  scenario('Range("H1:H3").Formula = "=$B$2+B3"', 'Range("H3").Formula'),
+  scenario('', 'Range("A1").End(xlDown).Row'),
+  scenario('', 'Range("A1:D5").SpecialCells(xlCellTypeBlanks).Count'),
+  scenario('', 'IsEmpty(Range("Z9")) & (Range("Z9").Value = "") & (Range("Z9").Value = 0)'),
+  scenario('', 'IsNumeric(Range("Z9").Value)'),
+  scenario('', 'UCase(Trim("  Ann  ")) & Len(CStr(Range("Z9").Value))')
+]
 const sorted = ['Range("A2").Value', 'Range("A3").Value', 'Range("A4").Value', 'Range("A5").Value', 'Range("C2").Value']
 const sort = 'Range("A1:B5").Sort Key1:=Range("A1"), Order1:=xlAscending, Header:=xlYes'
 
-const body = [...setup, ...checks.map(x => 'Debug.Print ' + x), sort, ...sorted.map(x => 'Debug.Print ' + x)]
+const body = [
+  declarations,
+  ...setup,
+  ...checks.map(x => 'Debug.Print ' + x),
+  'On Error Resume Next',
+  ...scenarios.flatMap(x => [...x.statements.filter(Boolean), 'Debug.Print ' + x.expression]),
+  sort,
+  ...sorted.map(x => 'Debug.Print ' + x)
+]
 const source = `Attribute VB_Name = "Expect"\nSub Main()\n${body.join('\n')}\nEnd Sub\n`
 const {modules} = await extract([new File([source], 'expect.bas')])
 const blank = {active: 'Sheet1', sheets: new Map([['Sheet1', new Map()]])}
@@ -88,9 +126,9 @@ const literal = ({value}) =>
         : 'False'
       : String(value)
 let at = 0
-const verify = expression => {
-  const quoted = expression.replaceAll('"', '""')
-  return [`v = "<error>"`, `v = ${expression}`, `Verify "${quoted}", v, ${literal(output[at++])}`]
+const verify = (expression, statements = []) => {
+  const quoted = [...statements, expression].join(' : ').replaceAll('"', '""')
+  return [`v = "<error>"`, ...statements, `v = ${expression}`, `Verify "${quoted}", v, ${literal(output[at++])}`]
 }
 const lines = [
   'Attribute VB_Name = "QuoinCheck"',
@@ -100,6 +138,7 @@ const lines = [
   '',
   'Sub QuoinCheck()',
   'Dim v As Variant',
+  declarations,
   'Set report = ThisWorkbook.Worksheets.Add',
   'report.Range("A1:C1").Value = Array("Check", "Quoin", "Excel")',
   'total = 0',
@@ -107,10 +146,14 @@ const lines = [
   'ThisWorkbook.Worksheets.Add',
   ...setup,
   'On Error Resume Next',
-  ...checks.flatMap(verify),
+  ...checks.flatMap(x => verify(x)),
+  ...scenarios.flatMap(x => verify(x.expression, x.statements.filter(Boolean))),
   sort,
   ...sorted.flatMap(x => verify(x)),
-  'report.Columns("A:C").AutoFit',
+  'report.Range("E1").Value = "Excel " & Application.Version',
+  'report.Range("E2").Value = "Decimal " & Application.International(xlDecimalSeparator)',
+  'report.Range("E3").Value = total & " checks, " & differences & " differences"',
+  'report.Columns("A:E").AutoFit',
   'report.Activate',
   'MsgBox total & " checks, " & differences & " differences"',
   'End Sub',

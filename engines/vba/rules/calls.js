@@ -10,7 +10,7 @@ export function callsRules(context) {
         if (next().k === 'clear') return emit('errclear', {})
         const number = expr()
         const rest = []
-        while (take(',')) rest.push(expr())
+        while (take(',')) rest.push(peek() === ',' ? null : expr())
         emit('raise', {number, description: rest[1]})
       }
     },

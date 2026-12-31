@@ -5,6 +5,7 @@ Private total As Long, differences As Long
 
 Sub QuoinCheck()
 Dim v As Variant
+Dim n As Long, i As Integer, a() As Long, col As New Collection, d As Object, s As String, parts As Variant
 Set report = ThisWorkbook.Worksheets.Add
 report.Range("A1:C1").Value = Array("Check", "Quoin", "Excel")
 total = 0
@@ -173,6 +174,116 @@ Verify "WorksheetFunction.Median(Range(""B2:B5""))", v, 7
 v = "<error>"
 v = Range("B2:B5").SpecialCells(xlCellTypeConstants).Count
 Verify "Range(""B2:B5"").SpecialCells(xlCellTypeConstants).Count", v, 4
+v = "<error>"
+Err.Clear
+n = 1 / 0
+v = Err.Number
+Verify "Err.Clear : n = 1 / 0 : Err.Number", v, 11
+v = "<error>"
+Err.Clear
+ReDim a(2)
+n = a(5)
+v = Err.Number
+Verify "Err.Clear : ReDim a(2) : n = a(5) : Err.Number", v, 9
+v = "<error>"
+Err.Clear
+i = 200
+n = i * i
+v = Err.Number
+Verify "Err.Clear : i = 200 : n = i * i : Err.Number", v, 6
+v = "<error>"
+Err.Clear
+n = "abc" + 1
+v = Err.Number
+Verify "Err.Clear : n = ""abc"" + 1 : Err.Number", v, 13
+v = "<error>"
+Err.Clear
+n = WorksheetFunction.Match("zzz", Range("A2:A5"), 0)
+v = Err.Number
+Verify "Err.Clear : n = WorksheetFunction.Match(""zzz"", Range(""A2:A5""), 0) : Err.Number", v, 1004
+v = "<error>"
+Err.Clear
+Set d = CreateObject("Scripting.Dictionary")
+d.Add "k", 1
+d.Add "k", 2
+v = Err.Number
+Verify "Err.Clear : Set d = CreateObject(""Scripting.Dictionary"") : d.Add ""k"", 1 : d.Add ""k"", 2 : Err.Number", v, 457
+v = "<error>"
+Err.Clear
+col.Add 1
+n = col(3)
+v = Err.Number
+Verify "Err.Clear : col.Add 1 : n = col(3) : Err.Number", v, 9
+v = "<error>"
+Err.Clear
+Err.Raise 513, , "bad"
+v = Err.Number
+Verify "Err.Clear : Err.Raise 513, , ""bad"" : Err.Number", v, 513
+v = "<error>"
+n = 0
+For i = 10 To 1 Step -3
+n = n + i
+Next
+v = n & "," & i
+Verify "n = 0 : For i = 10 To 1 Step -3 : n = n + i : Next : n & "","" & i", v, "22,-2"
+v = "<error>"
+ReDim a(3)
+a(3) = 9
+ReDim Preserve a(5)
+v = a(3) & "," & UBound(a)
+Verify "ReDim a(3) : a(3) = 9 : ReDim Preserve a(5) : a(3) & "","" & UBound(a)", v, "9,5"
+v = "<error>"
+parts = Split("a,b,c", ",")
+s = Join(parts, "|")
+v = s
+Verify "parts = Split(""a,b,c"", "","") : s = Join(parts, ""|"") : s", v, "a|b|c"
+v = "<error>"
+n = Range("Z9").Value
+v = n
+Verify "n = Range(""Z9"").Value : n", v, 0
+v = "<error>"
+s = 2.5
+v = s
+Verify "s = 2.5 : s", v, "2.5"
+v = "<error>"
+n = 3.5
+v = n
+Verify "n = 3.5 : n", v, 4
+v = "<error>"
+Range("F1").Value = "1.5"
+v = TypeName(Range("F1").Value)
+Verify "Range(""F1"").Value = ""1.5"" : TypeName(Range(""F1"").Value)", v, "String"
+v = "<error>"
+Range("F2").Value = "TRUE"
+v = TypeName(Range("F2").Value)
+Verify "Range(""F2"").Value = ""TRUE"" : TypeName(Range(""F2"").Value)", v, "String"
+v = "<error>"
+Range("F3").Value = " 5 "
+v = TypeName(Range("F3").Value)
+Verify "Range(""F3"").Value = "" 5 "" : TypeName(Range(""F3"").Value)", v, "String"
+v = "<error>"
+Range("F4").Value = "007"
+v = Range("F4").Value
+Verify "Range(""F4"").Value = ""007"" : Range(""F4"").Value", v, 7
+v = "<error>"
+Range("H1:H3").Formula = "=$B$2+B3"
+v = Range("H3").Formula
+Verify "Range(""H1:H3"").Formula = ""=$B$2+B3"" : Range(""H3"").Formula", v, "=$B$2+B5"
+v = "<error>"
+v = Range("A1").End(xlDown).Row
+Verify "Range(""A1"").End(xlDown).Row", v, 5
+v = "<error>"
+v = Range("A1:D5").SpecialCells(xlCellTypeBlanks).Count
+Verify "Range(""A1:D5"").SpecialCells(xlCellTypeBlanks).Count", v, 6
+v = "<error>"
+v = IsEmpty(Range("Z9")) & (Range("Z9").Value = "") & (Range("Z9").Value = 0)
+Verify "IsEmpty(Range(""Z9"")) & (Range(""Z9"").Value = """") & (Range(""Z9"").Value = 0)", v, "TrueTrueTrue"
+v = "<error>"
+v = IsNumeric(Range("Z9").Value)
+Verify "IsNumeric(Range(""Z9"").Value)", v, True
+v = "<error>"
+v = UCase(Trim("  Ann  ")) & Len(CStr(Range("Z9").Value))
+Verify "UCase(Trim(""  Ann  "")) & Len(CStr(Range(""Z9"").Value))", v, "ANN0"
 Range("A1:B5").Sort Key1:=Range("A1"), Order1:=xlAscending, Header:=xlYes
 v = "<error>"
 v = Range("A2").Value
@@ -189,7 +300,10 @@ Verify "Range(""A5"").Value", v, "" & ChrW(1576) & ""
 v = "<error>"
 v = Range("C2").Value
 Verify "Range(""C2"").Value", v, 8
-report.Columns("A:C").AutoFit
+report.Range("E1").Value = "Excel " & Application.Version
+report.Range("E2").Value = "Decimal " & Application.International(xlDecimalSeparator)
+report.Range("E3").Value = total & " checks, " & differences & " differences"
+report.Columns("A:E").AutoFit
 report.Activate
 MsgBox total & " checks, " & differences & " differences"
 End Sub

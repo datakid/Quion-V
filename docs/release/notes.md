@@ -1,5 +1,7 @@
 Quoin V is a VBA inspector and sandbox. It works offline, and your workbook file is never changed.
 
+**0.2.1** fixes runs stopping with “Stopped after” while the engine was still loading.
+
 **Install:** Windows `x64-setup.exe`, macOS `.dmg` (Apple Silicon), Linux `.AppImage`, `.deb` or `.rpm`. The installers are unsigned: on Windows choose "More info", then "Run anyway". On macOS, right-click the app and choose Open, or allow it in System Settings, Privacy & Security.
 
 **Known limits**

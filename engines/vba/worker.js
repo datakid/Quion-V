@@ -16,3 +16,4 @@ self.onmessage = async ({data}) => {
   }
   postMessage(reply)
 }
+self.postMessage({protocol: 1, type: 'ready'})

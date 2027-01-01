@@ -57,3 +57,7 @@ Known differences from Excel:
 ## Checking against Excel
 
 Import `excel/QuoinCheck.bas` into a blank workbook saved as .xlsm and run `QuoinCheck`. It runs each case in Excel, compares the result with the sandbox answer and lists the differences on a new sheet. Regenerate the file with `node scripts/excel-check.mjs`. Format cases assume English number separators.
+
+## License
+
+MIT, see `LICENSE`. Bundled libraries and fonts keep their own licenses in `vendor/` and `brand/`.

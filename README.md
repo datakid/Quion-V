@@ -58,6 +58,10 @@ Known differences from Excel:
 
 Import `excel/QuoinCheck.bas` into a blank workbook saved as .xlsm and run `QuoinCheck`. It runs each case in Excel, compares the result with the sandbox answer and lists the differences on a new sheet. Regenerate the file with `node scripts/excel-check.mjs`. Format cases assume English number separators.
 
+## Download
+
+Installers for Windows, macOS and Linux are on the releases page. The desktop app wraps the same files as the web version; the wrapper lives in `desktop/`.
+
 ## License
 
 MIT, see `LICENSE`. Bundled libraries and fonts keep their own licenses in `vendor/` and `brand/`.
